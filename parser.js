@@ -110,6 +110,24 @@ const TwLawParser = (() => {
     return total > 0 ? total : NaN;
   }
 
+  function toRoman(num) {
+    if (!num || num < 1) return '';
+    const table = [
+      [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'],
+      [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'],
+      [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']
+    ];
+    let n = num;
+    let out = '';
+    for (const [val, sym] of table) {
+      while (n >= val) {
+        out += sym;
+        n -= val;
+      }
+    }
+    return out;
+  }
+
   function normalizeArticleNo(mainRaw, subRaw) {
     let mainStr = toHalfWidth(mainRaw || '').replace(/\s+/g, '');
     let subStr = toHalfWidth(subRaw || '').replace(/\s+/g, '');
@@ -192,7 +210,7 @@ const TwLawParser = (() => {
     const q = toHalfWidth(rawInput || '').trim();
     if (!q) return { type: 'empty' };
 
-    const shiziMatch = q.match(/^(?:大法官)?(?:釋字第?|釋|jyi)\s*([0-9一二三四五六七八九十百千廿卅]+)\s*號?$/i);
+    const shiziMatch = q.match(/^(?:大法官)?(?:釋字第?|釋|jyi)\s*([0-9一二三四五六七八九十百千零〇廿卅]+)\s*號?$/i);
     if (shiziMatch) {
       const num = chineseToNumber(shiziMatch[1]);
       if (!Number.isNaN(num)) {
@@ -210,7 +228,7 @@ const TwLawParser = (() => {
     }
 
     const lawArtMatch = q.match(
-      /^([\u4e00-\u9fa5A-Za-z]+?)\s*(?:第\s*)?([0-9]+(?:[-－之][0-9]+)?|[一二三四五六七八九十百千廿卅]+)\s*(?:條(?:\s*之\s*([0-9一二三四五六七八九十]+))?)?$/
+      /^([\u4e00-\u9fa5A-Za-z]+?)\s*(?:第\s*)?([0-9]+(?:[-－之][0-9]+)?|[一二三四五六七八九十百千零〇廿卅]+)\s*(?:條(?:\s*之\s*([0-9一二三四五六七八九十零〇]+))?)?$/
     );
     if (lawArtMatch) {
       const lawPart = lawArtMatch[1].trim();
@@ -260,9 +278,14 @@ const TwLawParser = (() => {
     return `<a class="law-ref-link" data-ref-type="law" data-pcode="${escapeHtml(pcode)}" data-law-name="${escapeHtml(lawName)}" data-article-no="${escapeHtml(articleNo)}">${highlightText(escapeHtml(labelText), highlightQuery)}</a>`;
   }
 
+  function makeLawMultiAnchor(pcode, lawName, articleNos, labelText, highlightQuery) {
+    return `<a class="law-ref-link" data-ref-type="law-multi" data-pcode="${escapeHtml(pcode)}" data-law-name="${escapeHtml(lawName)}" data-article-nos="${escapeHtml(articleNos.join('|'))}">${highlightText(escapeHtml(labelText), highlightQuery)}</a>`;
+  }
+
   /**
    * 將法條或釋字內文自動加上可點擊超連結與搜尋關鍵字高亮：
-   * - 支援「前條」「次條」「本法第X條」「同法第X條」「該法第X條」
+   * - 支援「前條」「前二條～前五條」「次條」「本條」「本法第X條」「同法第X條」「該法第X條」
+   * - 支援含「零／〇」中文數字（如「第一百零一條」「第一千零五十七條」）
    * - 支援跨條並列如「民法第184條、第195條」與「第四十、四十三、四十四條」
    * - 支援「釋字第X號」「XXX年憲判字第X號」
    */
@@ -270,18 +293,17 @@ const TwLawParser = (() => {
     if (!rawText) return '';
 
     const tokenRe =
-      /(釋字第\s*[0-9０-９一二三四五六七八九十百千廿卅]+\s*號)|([0-9０-９一二三四五六七八九十百]+\s*年憲判字第\s*[0-9０-９一二三四五六七八九十]+\s*號)|((?:[\u4e00-\u9fa5]{0,24})?)第\s*([0-9０-９一二三四五六七八九十百千廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十]+)?(?:\s*[、及與]\s*[0-9０-９一二三四五六七八九十百千廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十]+)?)*)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十]+))?|(?<![目當])(前條|次條)(?!文|例)/g;
+      /(釋字第\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+\s*號)|([0-9０-９一二三四五六七八九十百零〇]+\s*年憲判字第\s*[0-9０-９一二三四五六七八九十零〇]+\s*號)|((?:[\u4e00-\u9fa5]{0,24})?)第\s*([0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?(?:\s*[、及與]\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?)*)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十零〇]+))?|(?<![目當])(前[二三四五六七八九]?條|次條|本條)(?!文|例)/g;
 
     let out = '';
     let lastIdx = 0;
-    let lastLawRef = null; // 追蹤同句中最近引用的他法（支援「同法第X條」「、第Y條」）
+    let lastLawRef = null;
     let match;
 
     while ((match = tokenRe.exec(rawText)) !== null) {
       const idx = match.index;
       if (idx > lastIdx) {
         const between = rawText.slice(lastIdx, idx);
-        // 若遇句號或換行，重置同句法規記憶
         if (/[。\n]/.test(between)) {
           lastLawRef = null;
         }
@@ -290,7 +312,7 @@ const TwLawParser = (() => {
 
       if (match[1]) {
         const rawCite = match[1];
-        const numMatch = rawCite.match(/([0-9０-９一二三四五六七八九十百千廿卅]+)/);
+        const numMatch = rawCite.match(/([0-9０-９一二三四五六七八九十百千零〇廿卅]+)/);
         const num = numMatch ? chineseToNumber(numMatch[1]) : NaN;
         if (!Number.isNaN(num)) {
           const interpId = `釋字第${num}號`;
@@ -300,7 +322,7 @@ const TwLawParser = (() => {
         }
       } else if (match[2]) {
         const rawCite = match[2];
-        const parts = rawCite.match(/([0-9０-９一二三四五六七八九十百]+)\s*年憲判字第\s*([0-9０-９一二三四五六七八九十]+)\s*號/);
+        const parts = rawCite.match(/([0-9０-９一二三四五六七八九十百零〇]+)\s*年憲判字第\s*([0-9０-９一二三四五六七八九十零〇]+)\s*號/);
         if (parts) {
           const y = chineseToNumber(parts[1]);
           const n = chineseToNumber(parts[2]);
@@ -345,7 +367,6 @@ const TwLawParser = (() => {
             lastLawRef = suffixHit.law;
           }
         } else {
-          // 檢查前綴是否為接續詞（「、」「及」「與」「至」「或」），若同句剛提過他法且無本法語境（或在釋字中）則沿用 lastLawRef
           const trimmedPrefix = prefix.trim();
           const isContinuation = lastLawRef && (/^[及與或至跟同]$/.test(trimmedPrefix) || (!trimmedPrefix && /[、及與至或]$/.test(rawText.slice(Math.max(0, idx - 3), idx))));
           if (isContinuation) {
@@ -363,7 +384,6 @@ const TwLawParser = (() => {
         out += highlightText(escapeHtml(leadPlain), highlightQuery);
 
         const artTextOnly = match[0].slice(prefix.length);
-        // 處理「第四十、四十三、四十四條」這類複合條號，或單一條號
         if (targetPcode && /[、及與]/.test(numsGroup)) {
           if (lawLabel) {
             out += highlightText(escapeHtml(lawLabel), highlightQuery);
@@ -397,9 +417,20 @@ const TwLawParser = (() => {
         }
       } else if (match[6]) {
         const kw = match[6];
-        const targetArt = kw === '前條' ? context?.prevArticleNo : context?.nextArticleNo;
-        if (context?.pcode && targetArt) {
-          out += makeLawAnchor(context.pcode, context.lawName, targetArt, kw, highlightQuery);
+        if (kw === '前條' && context?.pcode && context?.prevArticleNo) {
+          out += makeLawAnchor(context.pcode, context.lawName, context.prevArticleNo, kw, highlightQuery);
+        } else if (kw === '次條' && context?.pcode && context?.nextArticleNo) {
+          out += makeLawAnchor(context.pcode, context.lawName, context.nextArticleNo, kw, highlightQuery);
+        } else if (kw === '本條' && context?.pcode && context?.currentArticleNo) {
+          out += makeLawAnchor(context.pcode, context.lawName, context.currentArticleNo, kw, highlightQuery);
+        } else if (/^前([二三四五六七八九])條$/.test(kw) && context?.pcode && Array.isArray(context?.prevArticles) && context.prevArticles.length) {
+          const cnt = chineseToNumber(kw.slice(1, 2));
+          const targets = context.prevArticles.slice(-cnt);
+          if (targets.length) {
+            out += makeLawMultiAnchor(context.pcode, context.lawName, targets, kw, highlightQuery);
+          } else {
+            out += highlightText(escapeHtml(kw), highlightQuery);
+          }
         } else {
           out += highlightText(escapeHtml(kw), highlightQuery);
         }
@@ -415,18 +446,25 @@ const TwLawParser = (() => {
   }
 
   /**
-   * 依條文項次（\n 分行）拆分為獨立 <p class="art-para">，拉開項次與款次閱讀間距
+   * 依條文項次（\n 分行）拆分為獨立 <p class="art-para">：
+   * - 各「項」於 CSS ::before 顯示羅馬數字（I, II, III...），不影響劃重點選取偏移量
+   * - 「一、」「（一）」等款目縮排對齊且不遞增項次
    */
   function formatArticleParagraphsHtml(rawText, context, lookupMap, highlightQuery) {
     if (!rawText) return '';
     const lines = rawText.split(/\n+/).filter((l) => l.length > 0);
     if (!lines.length) return '';
+    let paraCount = 0;
     return lines
       .map((line) => {
         const trimmed = line.trim();
         const isSubItem = /^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\([0-9]+\))/.test(trimmed);
-        const cls = isSubItem ? 'art-para art-subitem' : 'art-para';
-        return `<p class="${cls}">${linkifyAndHighlight(line, context, lookupMap, highlightQuery)}</p>`;
+        const linked = linkifyAndHighlight(line, context, lookupMap, highlightQuery);
+        if (isSubItem) {
+          return `<p class="art-para art-subitem">${linked}</p>`;
+        }
+        paraCount += 1;
+        return `<p class="art-para has-roman" data-roman="${toRoman(paraCount)}">${linked}</p>`;
       })
       .join('');
   }

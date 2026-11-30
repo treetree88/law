@@ -31,9 +31,10 @@
       </div>
     </header>
 
-    <!-- 頂部 Safari 式多分頁標籤列（打開法條時，「目錄」按鈕橫置於最左側，且分頁支援拖曳調序） -->
+    <!-- 頂部 Safari 式多分頁標籤列（「首頁」永久向左置頂，「目錄」於閱讀時置最左，其餘分頁可左右滑動與拖曳調序） -->
     <div id="workspace-tabs-bar" class="workspace-tabs-bar">
       <button id="btn-tab-directory" class="btn-tab-dir hidden" type="button">目錄</button>
+      <div id="workspace-tabs-pinned" class="workspace-tabs-pinned"></div>
       <div id="workspace-tabs-scroll" class="workspace-tabs-scroll" role="tablist" aria-label="閱讀分頁"></div>
       <button id="btn-new-tab" class="btn-new-tab" type="button" title="新增分頁" aria-label="新增分頁">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
