@@ -1,5 +1,5 @@
-const APP_CACHE = 'tw-law-shell-v8';
-const DATA_CACHE = 'tw-law-data-v1';
+const APP_CACHE = 'tw-law-shell-v9';
+const DATA_CACHE = 'tw-law-data-v2';
 
 const SHELL_ASSETS = [
   './',
@@ -40,37 +40,44 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // version.json 採網路優先，確保能即時偵測雲端更新
-  if (url.pathname.endsWith('/data/version.json') || url.pathname.endsWith('data/version.json')) {
-    event.respondWith(
-      fetch(request, { cache: 'no-store' })
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(DATA_CACHE).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(request))
-    );
-    return;
-  }
+  const canonicalUrl = url.origin + url.pathname;
+  const bypassCache =
+    request.headers.get('X-Sw-Bypass') === '1' ||
+    request.cache === 'no-store' ||
+    request.cache === 'reload' ||
+    url.pathname.endsWith('/data/version.json') ||
+    url.pathname.endsWith('data/version.json');
 
-  // 法規 JSON 資料檔：快取優先（若未快取則網路取得並存入 DATA_CACHE）
+  // version.json 或帶有強制繞過快取標記的資料請求：網路優先（不讀取舊 DATA_CACHE），成功後更新 DATA_CACHE
   if (url.pathname.includes('/data/')) {
+    if (bypassCache) {
+      event.respondWith(
+        fetch(canonicalUrl, { cache: 'no-store' })
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(DATA_CACHE).then((cache) => cache.put(canonicalUrl, copy));
+            }
+            return res;
+          })
+          .catch(() => caches.match(canonicalUrl))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.open(DATA_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
+        const cached = await cache.match(canonicalUrl);
         if (cached) return cached;
         const res = await fetch(request);
-        if (res.ok) cache.put(request, res.clone());
+        if (res.ok) cache.put(canonicalUrl, res.clone());
         return res;
       })
     );
     return;
   }
 
-  // App Shell：網路優先、離線退回快取（確保前端程式碼更新即時生效，且離線可用）
+  // App Shell：網路優先、離線退回快取
   event.respondWith(
     fetch(request)
       .then((res) => {

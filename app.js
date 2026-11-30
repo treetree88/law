@@ -58,6 +58,13 @@
     pendingSelection: null, // { targetKey, start, end, text, label }
     pendingRemoveHlId: null,
 
+    dataReady: false,
+    searchHits: [],
+    searchQuery: '',
+    searchVisibleCount: 60,
+    searchSummaryText: '',
+    lastFocusedBeforeModal: null,
+
     sheetStack: [],
     editingBookmarkId: null
   };
@@ -225,9 +232,35 @@
   // 資料載入與手動同步
   // =========================================================================
   async function fetchJson(url, noStore = false) {
-    const res = await fetch(url, noStore ? { cache: 'no-store' } : {});
+    const res = await fetch(
+      url,
+      noStore
+        ? { cache: 'no-store', headers: { 'X-Sw-Bypass': '1' } }
+        : {}
+    );
     if (!res.ok) throw new Error(`HTTP ${res.status} (${url})`);
     return res.json();
+  }
+
+  async function sha256Hex(arrayBuffer) {
+    const hashBuf = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
+    return Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async function fetchVerifiedJson(url, expectedSha256 = null) {
+    const res = await fetch(url, { cache: 'no-store', headers: { 'X-Sw-Bypass': '1' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${url})`);
+    const buf = await res.arrayBuffer();
+    if (expectedSha256 && window.crypto && window.crypto.subtle) {
+      const actual = await sha256Hex(buf);
+      if (actual.toLowerCase() !== String(expectedSha256).toLowerCase()) {
+        throw new Error(`資料校驗失敗（${url} 雜湊與版本清單不符）`);
+      }
+    }
+    const text = new TextDecoder('utf-8').decode(buf);
+    return JSON.parse(text);
   }
 
   function rebuildIndexes() {
@@ -307,16 +340,18 @@
   }
 
   async function downloadFullDataFromNetwork(remoteVersion) {
+    const checksums = (remoteVersion && remoteVersion.checksums) || {};
     const [coreDoc, interpDoc, indexDoc] = await Promise.all([
-      fetchJson('./data/core_laws.json', true),
-      fetchJson('./data/interpretations.json', true),
-      fetchJson('./data/law_index.json', true)
+      fetchVerifiedJson('./data/core_laws.json', checksums['core_laws.json']),
+      fetchVerifiedJson('./data/interpretations.json', checksums['interpretations.json']),
+      fetchVerifiedJson('./data/law_index.json', checksums['law_index.json'])
     ]);
 
     state.coreLaws = coreDoc.laws || [];
     state.interps = interpDoc.items || [];
     state.lawIndex = indexDoc.laws || [];
     state.version = remoteVersion;
+    state.dataReady = true;
 
     const extraUpdated = await syncDownloadedExtraLaws(state.lawIndex);
 
@@ -346,8 +381,13 @@
         showToast(`已是最新版本 v${remoteVer.version}（更新時間：${formatVersionTime(remoteVer)}）`, 3200);
       }
     } catch (err) {
-      console.warn('檢查雲端更新失敗（可能為離線狀態）:', err);
-      if (manual) showToast('目前無法連線至雲端，使用離線快取中');
+      console.warn('檢查雲端更新失敗:', err);
+      const isChecksumErr = err && typeof err.message === 'string' && err.message.includes('校驗失敗');
+      if (isChecksumErr) {
+        showToast('更新資料校驗失敗（偵測到過期快取），請稍後再試', 3600);
+      } else if (manual) {
+        showToast('目前無法連線至雲端，使用離線快取中');
+      }
     }
   }
 
@@ -376,6 +416,7 @@
       state.coreLaws = cachedCore.laws || [];
       state.interps = cachedInterps.items || [];
       state.lawIndex = cachedIndex.laws || [];
+      state.dataReady = true;
       rebuildIndexes();
       updateVersionUI();
       renderAll();
@@ -383,6 +424,7 @@
     } else {
       dom.viewWorkspace.innerHTML = '<div class="empty-state">首次啟動正在下載法規與釋字資料庫，請稍候...</div>';
       await checkCloudUpdates(false);
+      state.dataReady = Boolean(state.coreLaws.length || state.interps.length);
       renderAll();
     }
   }
@@ -462,6 +504,8 @@
         for (const t of state.tabs) {
           state.lastTabByKind[t.kind] = t.id;
         }
+        const active = getActiveTab();
+        if (active) state.section = active.kind;
         return;
       }
     } catch (_) {}
@@ -520,6 +564,10 @@
       dom.workspaceTabsPinned.innerHTML = '';
     }
 
+    const activeTab = getActiveTab();
+    const onHomeTab = !activeTab || activeTab.id === 'tab_home';
+    dom.btnNewTab.classList.toggle('hidden', onHomeTab);
+
     const scrollableTabs = state.tabs.filter((t) => t.id !== 'tab_home');
     dom.workspaceTabsScroll.innerHTML = scrollableTabs
       .map((t) => {
@@ -527,7 +575,7 @@
         const dotClass = t.kind === 'interps' ? 'ws-tab-dot interp' : 'ws-tab-dot';
         const dotColorAttr = t.kind === 'laws' && t.pcode ? `data-law-color="${getLawColor(t.pcode)}"` : '';
         return `
-          <div class="ws-tab ${isActive ? 'active' : ''}" role="tab" aria-selected="${isActive}" draggable="true" data-tab-id="${t.id}">
+          <div class="ws-tab ${isActive ? 'active' : ''}" role="tab" aria-selected="${isActive}" data-tab-id="${t.id}">
             <span class="${dotClass}" ${dotColorAttr}></span>
             <span class="ws-tab-label">${TwLawParser.escapeHtml(t.title)}</span>
             <button class="ws-tab-close" type="button" data-close-tab="${t.id}" aria-label="關閉分頁">✕</button>
@@ -601,91 +649,194 @@
   }
 
   function setupTabReordering() {
-    let draggedId = null;
+    let justDragged = false;
+    let candidate = null;
+    let holdTimer = null;
 
-    // 桌機版原生拖曳排序
-    dom.workspaceTabsScroll.addEventListener('dragstart', (e) => {
-      const tabEl = e.target.closest('.ws-tab');
-      if (!tabEl || e.target.closest('[data-close-tab]')) return;
-      draggedId = tabEl.dataset.tabId;
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+    };
+
+    const activateDrag = (clientX) => {
+      if (!candidate || candidate.active) return;
+      candidate.active = true;
+      justDragged = true;
+      const { tabEl } = candidate;
+      tabEl.style.transform = '';
+      candidate.grabOffsetX = clientX - tabEl.getBoundingClientRect().left;
       tabEl.classList.add('dragging');
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', draggedId);
+      dom.workspaceTabsScroll.classList.add('is-reordering');
+      if (candidate.isTouch && navigator.vibrate) navigator.vibrate(12);
+    };
+
+    const commitDomTabOrder = () => {
+      const orderedIds = Array.from(dom.workspaceTabsScroll.querySelectorAll('.ws-tab'))
+        .map((el) => el.dataset.tabId)
+        .filter((id) => id && id !== 'tab_home');
+      if (!orderedIds.length) return;
+      const tabById = new Map(state.tabs.map((t) => [t.id, t]));
+      const homeTab = tabById.get('tab_home');
+      const reordered = orderedIds.map((id) => tabById.get(id)).filter(Boolean);
+      const rest = state.tabs.filter((t) => t.id !== 'tab_home' && !orderedIds.includes(t.id));
+      state.tabs = [...(homeTab ? [homeTab] : []), ...reordered, ...rest];
+      persistTabs();
+    };
+
+    const updateDragPosition = (clientX) => {
+      if (!candidate || !candidate.active) return;
+      const { tabEl, grabOffsetX } = candidate;
+      const container = dom.workspaceTabsScroll;
+      const cRect = container.getBoundingClientRect();
+
+      if (clientX < cRect.left + 28 && container.scrollLeft > 0) {
+        container.scrollLeft = Math.max(0, container.scrollLeft - 10);
+      } else if (clientX > cRect.right - 28) {
+        container.scrollLeft += 10;
       }
-    });
 
-    dom.workspaceTabsScroll.addEventListener('dragover', (e) => {
-      if (!draggedId) return;
-      e.preventDefault();
-      const targetEl = e.target.closest('.ws-tab');
-      dom.workspaceTabsScroll.querySelectorAll('.ws-tab.drag-over').forEach((el) => el.classList.remove('drag-over'));
-      if (targetEl && targetEl.dataset.tabId !== draggedId) {
-        targetEl.classList.add('drag-over');
+      tabEl.style.transform = '';
+      const naturalLeft = tabEl.getBoundingClientRect().left;
+      const desiredLeft = clientX - grabOffsetX;
+      const dragCenterX = desiredLeft + tabEl.offsetWidth / 2;
+
+      const prevEl = tabEl.previousElementSibling;
+      const nextEl = tabEl.nextElementSibling;
+      let swapTarget = null;
+      let insertBeforeNode = null;
+
+      if (prevEl && prevEl.classList.contains('ws-tab')) {
+        const pRect = prevEl.getBoundingClientRect();
+        if (dragCenterX < pRect.left + pRect.width / 2) {
+          swapTarget = prevEl;
+          insertBeforeNode = prevEl;
+        }
       }
-    });
-
-    dom.workspaceTabsScroll.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const targetEl = e.target.closest('.ws-tab');
-      if (draggedId && targetEl && targetEl.dataset.tabId !== draggedId) {
-        moveTabOrder(draggedId, targetEl.dataset.tabId);
+      if (!swapTarget && nextEl && nextEl.classList.contains('ws-tab')) {
+        const nRect = nextEl.getBoundingClientRect();
+        if (dragCenterX > nRect.left + nRect.width / 2) {
+          swapTarget = nextEl;
+          insertBeforeNode = nextEl.nextElementSibling;
+        }
       }
-      draggedId = null;
-    });
 
-    dom.workspaceTabsScroll.addEventListener('dragend', () => {
-      draggedId = null;
-      dom.workspaceTabsScroll.querySelectorAll('.ws-tab').forEach((el) => el.classList.remove('dragging', 'drag-over'));
-    });
+      if (swapTarget) {
+        const siblings = Array.from(container.children).filter((el) => el !== tabEl && el.classList.contains('ws-tab'));
+        const oldLefts = new Map(siblings.map((el) => [el, el.getBoundingClientRect().left]));
 
-    // 手機觸控長按 220ms 左右拖曳調序
-    let touchTimer = null;
-    let touchDragId = null;
+        container.insertBefore(tabEl, insertBeforeNode);
+
+        for (const sib of siblings) {
+          const oldLeft = oldLefts.get(sib);
+          const newLeft = sib.getBoundingClientRect().left;
+          const dx = oldLeft - newLeft;
+          if (Math.abs(dx) > 0.5) {
+            sib.style.transition = 'none';
+            sib.style.transform = `translateX(${dx}px)`;
+            sib.getBoundingClientRect();
+            sib.style.transition = '';
+            sib.style.transform = '';
+          }
+        }
+      }
+
+      const afterLeft = tabEl.getBoundingClientRect().left;
+      const translateX = desiredLeft - afterLeft;
+      tabEl.style.transform = `translateX(${translateX}px) scale(1.03)`;
+      void naturalLeft;
+    };
+
+    const onPointerMove = (e) => {
+      if (!candidate || e.pointerId !== candidate.pointerId) return;
+      if (!candidate.active) {
+        const dx = e.clientX - candidate.startX;
+        const dy = e.clientY - candidate.startY;
+        if (candidate.isTouch) {
+          if (Math.hypot(dx, dy) > 8) {
+            clearTimeout(holdTimer);
+            candidate = null;
+            cleanupListeners();
+          }
+        } else if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+          activateDrag(e.clientX);
+          updateDragPosition(e.clientX);
+        }
+        return;
+      }
+      updateDragPosition(e.clientX);
+    };
+
+    const onPointerEnd = (e) => {
+      if (!candidate || e.pointerId !== candidate.pointerId) return;
+      clearTimeout(holdTimer);
+      cleanupListeners();
+      const wasActive = candidate.active;
+      const { tabEl } = candidate;
+      candidate = null;
+
+      if (wasActive) {
+        tabEl.classList.remove('dragging');
+        dom.workspaceTabsScroll.classList.remove('is-reordering');
+        tabEl.style.transform = '';
+        commitDomTabOrder();
+        setTimeout(() => {
+          justDragged = false;
+        }, 120);
+      }
+    };
+
+    dom.workspaceTabsScroll.addEventListener('dragstart', (e) => e.preventDefault());
 
     dom.workspaceTabsScroll.addEventListener(
-      'touchstart',
+      'click',
       (e) => {
-        const tabEl = e.target.closest('.ws-tab');
-        if (!tabEl || e.target.closest('[data-close-tab]')) return;
-        const id = tabEl.dataset.tabId;
-        touchTimer = setTimeout(() => {
-          touchDragId = id;
-          tabEl.classList.add('dragging');
-          if (navigator.vibrate) navigator.vibrate(15);
-        }, 220);
+        if (justDragged) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
       },
-      { passive: true }
+      true
     );
+
+    dom.workspaceTabsScroll.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      const tabEl = e.target.closest('.ws-tab');
+      if (!tabEl || e.target.closest('[data-close-tab]')) return;
+
+      clearTimeout(holdTimer);
+      cleanupListeners();
+      const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+      candidate = {
+        pointerId: e.pointerId,
+        tabEl,
+        startX: e.clientX,
+        startY: e.clientY,
+        isTouch,
+        active: false,
+        grabOffsetX: 0
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerEnd);
+      window.addEventListener('pointercancel', onPointerEnd);
+
+      if (isTouch) {
+        holdTimer = setTimeout(() => {
+          activateDrag(e.clientX);
+        }, 180);
+      }
+    });
 
     dom.workspaceTabsScroll.addEventListener(
       'touchmove',
       (e) => {
-        if (!touchDragId) {
-          clearTimeout(touchTimer);
-          return;
-        }
-        if (e.cancelable) e.preventDefault();
-        const touch = e.touches[0];
-        const overEl = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.ws-tab');
-        if (overEl && overEl.dataset.tabId && overEl.dataset.tabId !== touchDragId) {
-          moveTabOrder(touchDragId, overEl.dataset.tabId);
-          const newDraggedEl = dom.workspaceTabsScroll.querySelector(`[data-tab-id="${touchDragId}"]`);
-          if (newDraggedEl) newDraggedEl.classList.add('dragging');
+        if (candidate && candidate.active && e.cancelable) {
+          e.preventDefault();
         }
       },
       { passive: false }
     );
-
-    const endTouchDrag = () => {
-      clearTimeout(touchTimer);
-      if (touchDragId) {
-        touchDragId = null;
-        dom.workspaceTabsScroll.querySelectorAll('.ws-tab').forEach((el) => el.classList.remove('dragging', 'drag-over'));
-      }
-    };
-    dom.workspaceTabsScroll.addEventListener('touchend', endTouchDrag);
-    dom.workspaceTabsScroll.addEventListener('touchcancel', endTouchDrag);
   }
 
   function switchToTab(tabId, targetArticleToFlash = null) {
@@ -821,6 +972,13 @@
   async function openLawInTab(pcode, articleNo = null, highlightQuery = '', newTab = false) {
     try {
       const law = await ensureLawLoaded(pcode);
+      if (articleNo) {
+        const hasArticle = (law.articles || []).some((a) => a.type === 'A' && a.no === articleNo);
+        if (!hasArticle) {
+          showToast(`「${law.name}」找不到 ${articleNo}`);
+          return;
+        }
+      }
       const shortTitle = law.name.replace(/^中華民國/, '') + (articleNo ? ' ' + articleNo.replace(/^第\s*/, '§').replace(/\s*條$/, '') : '');
       if (newTab) {
         openNewTab('laws', {
@@ -1237,7 +1395,31 @@
   function renderLawReader(tab, flashArticleNo = null) {
     const law = state.lawsByPcode.get(tab.pcode);
     if (!law) {
+      if (!state.dataReady) {
+        clearReaderChrome();
+        dom.viewWorkspace.innerHTML = '<div class="empty-state">載入法規資料中...</div>';
+        return;
+      }
+      if (state.lawIndexMap.has(tab.pcode)) {
+        clearReaderChrome();
+        dom.viewWorkspace.innerHTML = `<div class="empty-state">正在載入「${TwLawParser.escapeHtml(tab.title || '法規')}」...</div>`;
+        ensureLawLoaded(tab.pcode)
+          .then(() => {
+            if (getActiveTab()?.id === tab.id && tab.mode === 'law') {
+              renderWorkspaceView(flashArticleNo);
+            }
+          })
+          .catch(() => {
+            tab.mode = 'home';
+            tab.title = '首頁';
+            persistTabs();
+            renderWorkspaceTabsStrip();
+            renderLawHome(tab);
+          });
+        return;
+      }
       tab.mode = 'home';
+      tab.title = '首頁';
       clearReaderChrome();
       renderLawHome(tab);
       return;
@@ -1335,10 +1517,21 @@
           targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
           targetEl.classList.add('flash');
           setTimeout(() => targetEl.classList.remove('flash'), 1800);
-          setTimeout(updateStickyHeaderAndRailOnScroll, 150);
+          setTimeout(() => {
+            updateStickyHeaderAndRailOnScroll();
+            saveActiveTabScroll();
+          }, 180);
           return;
         } else {
           showToast(`「${law.name}」找不到 ${flashArticleNo}`);
+        }
+      }
+      if ((!tab.scrollTop || tab.scrollTop === 0) && tab.activeArticleNo) {
+        const restoreEl = dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(tab.activeArticleNo)}"]`);
+        if (restoreEl) {
+          restoreEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+          updateStickyHeaderAndRailOnScroll();
+          return;
         }
       }
       dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
@@ -1473,9 +1666,11 @@
     const moreBtn = document.getElementById('btn-interp-more');
     if (moreBtn) {
       moreBtn.addEventListener('click', () => {
-        tab.interpLimit = (tab.interpLimit || 40) + 60;
+        const activeTab = getActiveTab();
+        if (!activeTab || activeTab.kind !== 'interps') return;
+        activeTab.interpLimit = (activeTab.interpLimit || 40) + 60;
         persistTabs();
-        updateInterpListBody(tab);
+        updateInterpListBody(activeTab);
       });
     }
   }
@@ -1496,23 +1691,28 @@
             <button class="chip-btn ${typeFilter === '釋字' ? 'active' : ''}" data-interp-type="釋字" type="button">釋字</button>
           </div>
           <input id="interp-inline-filter" class="inline-filter-input" type="search"
+            data-tab-id="${TwLawParser.escapeHtml(tab.id)}"
             value="${TwLawParser.escapeHtml(tab.interpFilterText || '')}"
             placeholder="篩選字號、案名、爭點或關鍵字..." />
         </div>
         <div id="interp-list-body"></div>
       `;
       document.getElementById('interp-inline-filter').addEventListener('input', (e) => {
-        tab.interpFilterText = e.target.value;
-        tab.interpLimit = 40;
-        tab.scrollTop = 0;
+        const activeTab = getActiveTab();
+        if (!activeTab || activeTab.kind !== 'interps') return;
+        activeTab.interpFilterText = e.target.value;
+        activeTab.interpLimit = 40;
+        activeTab.scrollTop = 0;
         persistTabs();
-        updateInterpListBody(tab);
+        updateInterpListBody(activeTab);
       });
     } else {
       dom.viewWorkspace.querySelectorAll('[data-interp-type]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.interpType === typeFilter);
       });
-      if (document.activeElement !== existingInput) {
+      const tabChanged = existingInput.dataset.tabId !== tab.id;
+      existingInput.dataset.tabId = tab.id;
+      if (tabChanged || document.activeElement !== existingInput) {
         existingInput.value = tab.interpFilterText || '';
       }
     }
@@ -1526,6 +1726,10 @@
   function renderInterpDetail(tab) {
     const item = state.interpsById.get(tab.interpId);
     if (!item) {
+      if (!state.dataReady) {
+        dom.viewWorkspace.innerHTML = '<div class="empty-state">載入釋字／憲判資料中...</div>';
+        return;
+      }
       tab.mode = 'list';
       renderInterpList(tab);
       return;
@@ -1962,18 +2166,79 @@
     return null;
   }
 
+  function clearActiveSearchHighlight() {
+    const tab = getActiveTab();
+    if (!tab || !tab.highlightQuery) return;
+    tab.highlightQuery = '';
+    persistTabs();
+    if (tab.kind === 'interps' && tab.mode === 'detail') {
+      renderInterpDetail(tab);
+    } else if (tab.kind === 'laws' && tab.mode === 'law') {
+      renderLawReader(tab);
+    }
+  }
+
+  function renderSearchDrawerResults() {
+    const hits = state.searchHits || [];
+    const q = state.searchQuery || '';
+    const limit = state.searchVisibleCount || 60;
+    dom.searchSummary.textContent = state.searchSummaryText || '';
+
+    if (!hits.length) {
+      dom.searchList.innerHTML =
+        state.searchEmptyHtml ||
+        '<div class="empty-state" style="padding:20px;">找不到相關條文或釋字，可嘗試更換關鍵字。</div>';
+      dom.searchDrawer.classList.remove('hidden');
+      return;
+    }
+
+    const visible = hits.slice(0, limit);
+    const itemsHtml = visible
+      .map((h) => {
+        if (h.kind === 'interp-sec') {
+          return `
+            <div class="search-hit-item" data-hit-kind="interp-sec" data-interp-sec="${TwLawParser.escapeHtml(h.sec || '')}">
+              <div class="search-hit-title">${TwLawParser.escapeHtml(h.title)}</div>
+              <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
+            </div>
+          `;
+        }
+        return `
+          <div class="search-hit-item"
+            data-hit-kind="${h.kind}"
+            data-pcode="${TwLawParser.escapeHtml(h.pcode || '')}"
+            data-article-no="${TwLawParser.escapeHtml(h.articleNo || '')}"
+            data-interp-id="${TwLawParser.escapeHtml(h.interpId || '')}">
+            <div class="search-hit-title">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.title), q)}</div>
+            <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const moreHtml =
+      hits.length > limit
+        ? `<button id="btn-search-more" class="load-more-btn" type="button">顯示更多結果（已顯示 ${visible.length} / 共 ${hits.length} 筆）</button>`
+        : '';
+
+    dom.searchList.innerHTML = itemsHtml + moreHtml;
+    const moreBtn = document.getElementById('btn-search-more');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.searchVisibleCount += 60;
+        renderSearchDrawerResults();
+      });
+    }
+    dom.searchDrawer.classList.remove('hidden');
+  }
+
   function runFullTextSearch(query) {
     const q = query.trim();
     if (!q) {
       dom.searchDrawer.classList.add('hidden');
-      const scopedInterp = getScopedInterpForSearch();
-      if (scopedInterp) {
-        const tab = getActiveTab();
-        if (tab && tab.highlightQuery) {
-          tab.highlightQuery = '';
-          renderInterpDetail(tab);
-        }
-      }
+      state.searchHits = [];
+      clearActiveSearchHighlight();
       return;
     }
 
@@ -2007,20 +2272,12 @@
           });
         }
       }
-      dom.searchSummary.textContent = `「${scopedInterp.case_no}」內找到 ${hits.length} 處段落`;
-      dom.searchList.innerHTML = hits.length
-        ? hits
-            .map(
-              (h) => `
-            <div class="search-hit-item" data-hit-kind="interp-sec" data-interp-sec="${h.sec}">
-              <div class="search-hit-title">${TwLawParser.escapeHtml(h.title)}</div>
-              <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
-            </div>
-          `
-            )
-            .join('')
-        : `<div class="empty-state" style="padding:20px;">「${TwLawParser.escapeHtml(scopedInterp.case_no)}」內查無「${TwLawParser.escapeHtml(q)}」。</div>`;
-      dom.searchDrawer.classList.remove('hidden');
+      state.searchHits = hits;
+      state.searchQuery = q;
+      state.searchVisibleCount = 60;
+      state.searchSummaryText = `「${scopedInterp.case_no}」內找到 ${hits.length} 處段落`;
+      state.searchEmptyHtml = `<div class="empty-state" style="padding:20px;">「${TwLawParser.escapeHtml(scopedInterp.case_no)}」內查無「${TwLawParser.escapeHtml(q)}」。</div>`;
+      renderSearchDrawerResults();
       return;
     }
 
@@ -2028,10 +2285,12 @@
 
     if (scopedLaw) {
       // 僅檢索目前正在閱讀的該部法典
-      const directArtNo = TwLawParser.normalizeArticleNo(q.replace(/^第\s*|\s*條$/g, ''), '');
+      const seenArtNos = new Set();
+      const directArtNo = TwLawParser.parseArticleNoInput(q);
       if (directArtNo) {
         const matchedArt = (scopedLaw.articles || []).find((a) => a.type === 'A' && a.no === directArtNo);
         if (matchedArt) {
+          seenArtNos.add(matchedArt.no);
           hits.push({
             kind: 'jump-law-art',
             pcode: scopedLaw.pcode,
@@ -2043,11 +2302,11 @@
       }
 
       for (const art of scopedLaw.articles || []) {
-        if (hits.length >= 60) break;
         if (art.type !== 'A') continue;
+        if (seenArtNos.has(art.no)) continue;
         const hay = `${art.no} ${art.content}`.toLowerCase();
         if (terms.every((t) => hay.includes(t))) {
-          if (hits.some((h) => h.articleNo === art.no)) continue;
+          seenArtNos.add(art.no);
           hits.push({
             kind: 'law-art',
             pcode: scopedLaw.pcode,
@@ -2058,36 +2317,29 @@
         }
       }
 
-      dom.searchSummary.textContent = `「${scopedLaw.name}」內找到 ${hits.length} 筆`;
-      dom.searchList.innerHTML = hits.length
-        ? hits
-            .map(
-              (h) => `
-            <div class="search-hit-item"
-              data-hit-kind="${h.kind}"
-              data-pcode="${TwLawParser.escapeHtml(h.pcode || '')}"
-              data-article-no="${TwLawParser.escapeHtml(h.articleNo || '')}">
-              <div class="search-hit-title">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.title), q)}</div>
-              <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
-            </div>
-          `
-            )
-            .join('')
-        : `<div class="empty-state" style="padding:20px;">「${TwLawParser.escapeHtml(scopedLaw.name)}」中查無「${TwLawParser.escapeHtml(q)}」相關條文。</div>`;
-      dom.searchDrawer.classList.remove('hidden');
+      state.searchHits = hits;
+      state.searchQuery = q;
+      state.searchVisibleCount = 60;
+      state.searchSummaryText = `「${scopedLaw.name}」內找到 ${hits.length} 筆`;
+      state.searchEmptyHtml = `<div class="empty-state" style="padding:20px;">「${TwLawParser.escapeHtml(scopedLaw.name)}」中查無「${TwLawParser.escapeHtml(q)}」相關條文。</div>`;
+      renderSearchDrawerResults();
       return;
     }
 
     const parsed = TwLawParser.parseQuickQuery(q, state.lawIndex, state.lawLookup);
 
     if (parsed.type === 'law-article') {
-      hits.push({
-        kind: 'jump-law-art',
-        pcode: parsed.law.pcode,
-        articleNo: parsed.articleNo,
-        title: `⚡ 直達：${parsed.law.name} ${parsed.articleNo}`,
-        snippet: parsed.law.is_core || state.extraLawsMap.has(parsed.law.pcode) ? '點擊立即跳轉至該條文' : '冷門法規：點擊將自動下載並跳轉'
-      });
+      const loadedLaw = state.lawsByPcode.get(parsed.law.pcode);
+      const missingArt = loadedLaw && !(loadedLaw.articles || []).some((a) => a.type === 'A' && a.no === parsed.articleNo);
+      if (!missingArt) {
+        hits.push({
+          kind: 'jump-law-art',
+          pcode: parsed.law.pcode,
+          articleNo: parsed.articleNo,
+          title: `⚡ 直達：${parsed.law.name} ${parsed.articleNo}`,
+          snippet: parsed.law.is_core || state.extraLawsMap.has(parsed.law.pcode) ? '點擊立即跳轉至該條文' : '冷門法規：點擊將自動下載並跳轉'
+        });
+      }
     } else if (parsed.type === 'interp') {
       const target = state.interpsById.get(parsed.interpId);
       if (target) {
@@ -2101,7 +2353,6 @@
     }
 
     for (const item of state.lawIndex) {
-      if (hits.length >= 60) break;
       if (item.name.toLowerCase().includes(q.toLowerCase())) {
         const downloaded = item.is_core || state.extraLawsMap.has(item.pcode);
         hits.push({
@@ -2113,9 +2364,7 @@
       }
     }
 
-    let lawArtHits = 0;
     for (const law of state.lawsByPcode.values()) {
-      if (lawArtHits >= 35) break;
       for (const art of law.articles || []) {
         if (art.type !== 'A') continue;
         const hay = `${law.name} ${art.no} ${art.content}`.toLowerCase();
@@ -2127,15 +2376,11 @@
             title: `${law.name} ${art.no}`,
             snippet: art.content.slice(0, 120)
           });
-          lawArtHits++;
-          if (lawArtHits >= 35) break;
         }
       }
     }
 
-    let interpHits = 0;
     for (let i = state.interps.length - 1; i >= 0; i--) {
-      if (interpHits >= 25) break;
       const it = state.interps[i];
       const hay = `${it.case_no} ${it.title} ${it.issue} ${it.holding} ${it.reasoning_summary}`.toLowerCase();
       if (terms.every((t) => hay.includes(t))) {
@@ -2145,29 +2390,16 @@
           title: `${it.case_no}${it.title ? '【' + it.title + '】' : ''}`,
           snippet: (it.issue || it.holding || '').slice(0, 120)
         });
-        interpHits++;
       }
     }
 
-    dom.searchSummary.textContent = `「${q}」找到 ${hits.length} 筆結果`;
-    dom.searchList.innerHTML = hits.length
-      ? hits
-          .map(
-            (h) => `
-          <div class="search-hit-item"
-            data-hit-kind="${h.kind}"
-            data-pcode="${TwLawParser.escapeHtml(h.pcode || '')}"
-            data-article-no="${TwLawParser.escapeHtml(h.articleNo || '')}"
-            data-interp-id="${TwLawParser.escapeHtml(h.interpId || '')}">
-            <div class="search-hit-title">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.title), q)}</div>
-            <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
-          </div>
-        `
-          )
-          .join('')
-      : '<div class="empty-state" style="padding:20px;">找不到相關條文或釋字，可嘗試更換關鍵字或至「擴充法規庫」下載相關法規。</div>';
-
-    dom.searchDrawer.classList.remove('hidden');
+    state.searchHits = hits;
+    state.searchQuery = q;
+    state.searchVisibleCount = 60;
+    state.searchSummaryText = `「${q}」找到 ${hits.length} 筆結果`;
+    state.searchEmptyHtml =
+      '<div class="empty-state" style="padding:20px;">找不到相關條文或釋字，可嘗試更換關鍵字或至「擴充法規庫」下載相關法規。</div>';
+    renderSearchDrawerResults();
   }
 
   async function executeQuickSubmit(rawQuery) {
@@ -2182,7 +2414,7 @@
 
     const scopedLaw = getScopedLawForSearch();
     if (scopedLaw) {
-      const directArtNo = TwLawParser.normalizeArticleNo(q.replace(/^第\s*|\s*條$/g, ''), '');
+      const directArtNo = TwLawParser.parseArticleNoInput(q);
       if (directArtNo) {
         dom.searchDrawer.classList.add('hidden');
         await openLawInTab(scopedLaw.pcode, directArtNo, '', false);
@@ -2271,16 +2503,61 @@
     dom.sheetBody.scrollTop = 0;
   }
 
+  function getActiveModalOverlay() {
+    const candidates = [dom.noteOverlay, dom.pinOverlay, dom.settingsOverlay, dom.sheetOverlay];
+    return candidates.find((el) => el && !el.classList.contains('hidden')) || null;
+  }
+
+  function getFocusableInModal(modalEl) {
+    if (!modalEl) return [];
+    const selector =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(modalEl.querySelectorAll(selector)).filter((el) => {
+      if (el.closest('.hidden')) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+  }
+
+  function openModalAccessibility(overlayEl, preferredFocusEl = null) {
+    if (!state.lastFocusedBeforeModal && document.activeElement && document.activeElement !== document.body) {
+      state.lastFocusedBeforeModal = document.activeElement;
+    }
+    overlayEl.classList.remove('hidden');
+    overlayEl.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => {
+      const target = preferredFocusEl && !preferredFocusEl.disabled ? preferredFocusEl : getFocusableInModal(overlayEl)[0];
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+      }
+    });
+  }
+
+  function restoreModalReturnFocus() {
+    const opener = state.lastFocusedBeforeModal;
+    state.lastFocusedBeforeModal = null;
+    if (opener && opener.isConnected && typeof opener.focus === 'function') {
+      opener.focus();
+    }
+  }
+
   function showBottomSheet() {
+    if (!state.lastFocusedBeforeModal && document.activeElement && document.activeElement !== document.body) {
+      state.lastFocusedBeforeModal = document.activeElement;
+    }
     dom.sheetOverlay.classList.remove('hidden');
     dom.sheetOverlay.setAttribute('aria-hidden', 'false');
     dom.bottomSheet.style.transform = '';
-    requestAnimationFrame(() => dom.sheetOverlay.classList.add('open'));
+    requestAnimationFrame(() => {
+      dom.sheetOverlay.classList.add('open');
+      dom.btnSheetClose?.focus?.();
+    });
   }
 
   function closeBottomSheet() {
     dom.sheetOverlay.classList.remove('open');
     dom.sheetOverlay.setAttribute('aria-hidden', 'true');
+    restoreModalReturnFocus();
     setTimeout(() => {
       if (!dom.sheetOverlay.classList.contains('open')) {
         dom.sheetOverlay.classList.add('hidden');
@@ -2363,13 +2640,13 @@
     state.pinSearch = '';
     dom.pinSearchInput.value = '';
     renderPinModal();
-    dom.pinOverlay.classList.remove('hidden');
-    dom.pinOverlay.setAttribute('aria-hidden', 'false');
+    openModalAccessibility(dom.pinOverlay, dom.btnClosePin);
   }
 
   function closePinModal() {
     dom.pinOverlay.classList.add('hidden');
     dom.pinOverlay.setAttribute('aria-hidden', 'true');
+    restoreModalReturnFocus();
   }
 
   async function openLawRefInSheet(pcode, lawName, articleNo) {
@@ -2534,15 +2811,14 @@
     dom.noteModalTitle.textContent = bm.kind === 'law' ? `${bm.lawName} ${bm.articleNo}` : bm.caseNo;
     dom.notePreview.textContent = bm.snippet || '';
     dom.noteTextarea.value = bm.note || '';
-    dom.noteOverlay.classList.remove('hidden');
-    dom.noteOverlay.setAttribute('aria-hidden', 'false');
-    setTimeout(() => dom.noteTextarea.focus(), 60);
+    openModalAccessibility(dom.noteOverlay, dom.noteTextarea);
   }
 
   function closeNoteModal() {
     dom.noteOverlay.classList.add('hidden');
     dom.noteOverlay.setAttribute('aria-hidden', 'true');
     state.editingBookmarkId = null;
+    restoreModalReturnFocus();
   }
 
   // =========================================================================
@@ -2775,6 +3051,8 @@
       clearTimeout(searchDebounce);
       if (!val.trim()) {
         dom.searchDrawer.classList.add('hidden');
+        state.searchHits = [];
+        clearActiveSearchHighlight();
         return;
       }
       searchDebounce = setTimeout(() => runFullTextSearch(val), 180);
@@ -2793,14 +3071,8 @@
       dom.quickSearchInput.value = '';
       dom.btnClearSearch.classList.add('hidden');
       dom.searchDrawer.classList.add('hidden');
-      const scopedInterp = getScopedInterpForSearch();
-      if (scopedInterp) {
-        const tab = getActiveTab();
-        if (tab && tab.highlightQuery) {
-          tab.highlightQuery = '';
-          renderInterpDetail(tab);
-        }
-      }
+      state.searchHits = [];
+      clearActiveSearchHighlight();
       dom.quickSearchInput.focus();
     });
 
@@ -2892,6 +3164,12 @@
     });
 
     // 顯示設定彈窗（含目前閱讀法條的色彩標籤選擇）
+    const closeSettingsModal = () => {
+      dom.settingsOverlay.classList.add('hidden');
+      dom.settingsOverlay.setAttribute('aria-hidden', 'true');
+      restoreModalReturnFocus();
+    };
+
     dom.btnDisplaySettings.addEventListener('click', () => {
       updateVersionUI();
       const tab = getActiveTab();
@@ -2903,8 +3181,7 @@
       } else {
         dom.settingsLawColorGroup.classList.add('hidden');
       }
-      dom.settingsOverlay.classList.remove('hidden');
-      dom.settingsOverlay.setAttribute('aria-hidden', 'false');
+      openModalAccessibility(dom.settingsOverlay, dom.btnCloseSettings);
     });
     dom.settingsLawColorSwatches.addEventListener('click', (e) => {
       const dot = e.target.closest('[data-set-color]');
@@ -2984,12 +3261,39 @@
         }
       }
     });
-    dom.btnCloseSettings.addEventListener('click', () => {
-      dom.settingsOverlay.classList.add('hidden');
-      dom.settingsOverlay.setAttribute('aria-hidden', 'true');
-    });
+    dom.btnCloseSettings.addEventListener('click', closeSettingsModal);
     dom.settingsOverlay.addEventListener('click', (e) => {
-      if (e.target === dom.settingsOverlay) dom.btnCloseSettings.click();
+      if (e.target === dom.settingsOverlay) closeSettingsModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      const modal = getActiveModalOverlay();
+      if (!modal) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (modal === dom.settingsOverlay) closeSettingsModal();
+        else if (modal === dom.noteOverlay) closeNoteModal();
+        else if (modal === dom.pinOverlay) closePinModal();
+        else if (modal === dom.sheetOverlay) closeBottomSheet();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = getFocusableInModal(modal);
+        if (!focusables.length) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (!modal.contains(document.activeElement) || document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!modal.contains(document.activeElement) || document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
     dom.themeButtons.forEach((btn) => {
       btn.addEventListener('click', () => applyTheme(btn.dataset.themeVal));

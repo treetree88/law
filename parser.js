@@ -150,6 +150,17 @@ const TwLawParser = (() => {
     return `第 ${mainNum} 條`;
   }
 
+  // 解析單純條號輸入（支援「184」「191-2」「191之2」「第 191 條之 2」「第一百九十一條之二」）
+  function parseArticleNoInput(raw) {
+    const s = toHalfWidth(raw || '').trim();
+    if (!s) return null;
+    const m = s.match(
+      /^(?:第\s*)?([0-9一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9一二三四五六七八九十零〇]+)?)\s*(?:條(?:\s*之\s*([0-9一二三四五六七八九十零〇]+))?)?$/
+    );
+    if (!m) return null;
+    return normalizeArticleNo(m[1], m[2] || '');
+  }
+
   function escapeHtml(str) {
     return (str || '')
       .replace(/&/g, '&amp;')
@@ -534,6 +545,7 @@ const TwLawParser = (() => {
     toHalfWidth,
     chineseToNumber,
     normalizeArticleNo,
+    parseArticleNoInput,
     escapeHtml,
     highlightText,
     buildLawLookup,

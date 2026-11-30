@@ -142,24 +142,15 @@ button, input, textarea {
   overflow: hidden;
 }
 
-/* iOS 主畫面獨立 App 模式優先滿版（含底部 Home 指示條區，消除留白） */
+/* iOS 主畫面獨立 App 模式：維持 position: fixed 四邊歸零不超出版面，僅調整底欄安全間距避免文字被 Home 條遮切 */
 @media all and (display-mode: standalone) {
-  .app-shell {
-    height: 100vh;
-    min-height: 100vh;
-  }
   .bottom-tab-bar {
-    padding-bottom: calc(max(var(--safe-bottom), 22px) + 4px);
+    padding: 5px 4px calc(max(var(--safe-bottom), 18px) + 2px);
   }
-}
-
-html.is-standalone .app-shell {
-  height: 100vh;
-  min-height: 100vh;
 }
 
 html.is-standalone .bottom-tab-bar {
-  padding-bottom: calc(max(var(--safe-bottom), 22px) + 4px);
+  padding: 5px 4px calc(max(var(--safe-bottom), 18px) + 2px);
 }
 
 /* 頂部標題列 */
@@ -320,7 +311,12 @@ html.is-standalone .bottom-tab-bar {
   display: none;
 }
 
+.workspace-tabs-scroll.is-reordering {
+  touch-action: none;
+}
+
 .ws-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -337,7 +333,8 @@ html.is-standalone .bottom-tab-bar {
   cursor: pointer;
   flex-shrink: 0;
   user-select: none;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  -webkit-user-select: none;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.15s ease;
 }
 
 .ws-tab.active {
@@ -349,10 +346,12 @@ html.is-standalone .bottom-tab-bar {
 }
 
 .ws-tab.dragging {
-  opacity: 0.72;
-  transform: scale(1.05);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
-  z-index: 3;
+  opacity: 0.92;
+  transition: none;
+  touch-action: none;
+  cursor: grabbing;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  z-index: 6;
 }
 
 .ws-tab.drag-over {
