@@ -142,6 +142,26 @@ button, input, textarea {
   overflow: hidden;
 }
 
+/* iOS 主畫面獨立 App 模式優先滿版（含底部 Home 指示條區，消除留白） */
+@media all and (display-mode: standalone) {
+  .app-shell {
+    height: 100vh;
+    min-height: 100vh;
+  }
+  .bottom-tab-bar {
+    padding-bottom: calc(max(var(--safe-bottom), 22px) + 4px);
+  }
+}
+
+html.is-standalone .app-shell {
+  height: 100vh;
+  min-height: 100vh;
+}
+
+html.is-standalone .bottom-tab-bar {
+  padding-bottom: calc(max(var(--safe-bottom), 22px) + 4px);
+}
+
 /* 頂部標題列 */
 .top-header {
   display: flex;
@@ -154,6 +174,7 @@ button, input, textarea {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   z-index: 20;
+  cursor: pointer;
 }
 
 .header-left {
@@ -195,13 +216,34 @@ button, input, textarea {
   gap: 8px;
 }
 
-.author-credit {
-  font-size: 11px;
+.feedback-pill-btn {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.feedback-pill-btn:active {
+  transform: scale(0.95);
+}
+
+.settings-footer-credit {
+  text-align: center;
+  font-size: 12px;
   font-style: italic;
   color: var(--text-muted);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  user-select: none;
+  margin-top: 6px;
+  letter-spacing: 0.04em;
 }
 
 .icon-btn {
@@ -1073,7 +1115,7 @@ mark.user-hl {
   color: var(--text-primary);
 }
 
-/* 單手拇指區：搜尋列與向上抽屜 */
+/* 單手拇指區：搜尋列與向上抽屜（閱讀模式時縮為左下圓形放大鏡按鈕） */
 .thumb-search-dock {
   position: relative;
   padding: 8px 12px;
@@ -1083,6 +1125,54 @@ mark.user-hl {
   border-top: 1px solid var(--border);
   flex-shrink: 0;
   z-index: 25;
+}
+
+.thumb-search-dock.is-mini {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(max(var(--safe-bottom), 10px) + 64px);
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-top: none;
+  pointer-events: none;
+}
+
+html.is-standalone .thumb-search-dock.is-mini {
+  bottom: calc(max(var(--safe-bottom), 22px) + 64px);
+}
+
+.thumb-search-dock.is-mini .search-pill,
+.thumb-search-dock.is-mini .search-results-drawer {
+  pointer-events: auto;
+}
+
+.mini-search-fab {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.2);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.14s ease;
+}
+
+.mini-search-fab:active {
+  transform: scale(0.92);
+}
+
+.view-section.has-mini-fab {
+  padding-bottom: 72px;
 }
 
 .search-pill {

@@ -64,6 +64,7 @@
 
   const dom = {
     appShell: document.querySelector('.app-shell'),
+    topHeader: document.getElementById('top-header'),
     mainViewport: document.getElementById('main-viewport'),
     versionBadge: document.getElementById('version-badge'),
     btnDisplaySettings: document.getElementById('btn-display-settings'),
@@ -82,6 +83,8 @@
     btnHlRemove: document.getElementById('btn-hl-remove'),
 
     thumbSearchDock: document.getElementById('thumb-search-dock'),
+    btnMiniSearchFab: document.getElementById('btn-mini-search-fab'),
+    btnCollapseSearch: document.getElementById('btn-collapse-search'),
     quickSearchForm: document.getElementById('quick-search-form'),
     quickSearchInput: document.getElementById('quick-search-input'),
     btnClearSearch: document.getElementById('btn-clear-search'),
@@ -488,11 +491,21 @@
     }
   }
 
+  function setMiniSearchExpanded(expanded) {
+    state.miniSearchExpanded = expanded;
+    updateSearchBarScope();
+    if (expanded) {
+      requestAnimationFrame(() => dom.quickSearchInput.focus());
+    }
+  }
+
   function renderWorkspaceTabsStrip() {
     const showWorkspace = state.section === 'laws' || state.section === 'interps';
     dom.workspaceTabsBar.classList.toggle('hidden', !showWorkspace);
-    dom.thumbSearchDock.classList.toggle('hidden', !showWorkspace);
-    if (!showWorkspace) return;
+    if (!showWorkspace) {
+      dom.thumbSearchDock.classList.add('hidden');
+      return;
+    }
 
     const homeTab = state.tabs[0];
     if (homeTab && homeTab.id === 'tab_home') {
@@ -527,14 +540,53 @@
 
   function updateSearchBarScope() {
     const tab = getActiveTab();
-    if (state.section === 'laws' && tab && tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) {
-      const law = state.lawsByPcode.get(tab.pcode);
-      if (law) {
-        dom.quickSearchInput.placeholder = `在「${law.name}」中搜尋條號或關鍵字...`;
-        return;
-      }
+    const inWorkspace = state.section === 'laws' || state.section === 'interps';
+    if (!inWorkspace || !tab) {
+      dom.thumbSearchDock.classList.add('hidden');
+      dom.viewWorkspace.classList.remove('has-mini-fab');
+      return;
     }
-    dom.quickSearchInput.placeholder = '速跳「民 184」「釋 748」或搜尋法條...';
+
+    // 釋字/憲判總覽頁已有上方搜尋框：隱藏下方全局搜尋框（解決雙搜尋框問題）
+    if (tab.kind === 'interps' && tab.mode === 'list') {
+      dom.thumbSearchDock.classList.add('hidden');
+      dom.searchDrawer.classList.add('hidden');
+      dom.viewWorkspace.classList.remove('has-mini-fab');
+      return;
+    }
+
+    dom.thumbSearchDock.classList.remove('hidden');
+
+    // 瀏覽單部法條或單個釋字/憲判時：底部搜尋縮為左下圓形放大鏡按鈕
+    const isReadingMode =
+      (tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) ||
+      (tab.kind === 'interps' && tab.mode === 'detail' && tab.interpId);
+
+    if (isReadingMode) {
+      dom.thumbSearchDock.classList.add('is-mini');
+      dom.viewWorkspace.classList.add('has-mini-fab');
+      const expanded = Boolean(state.miniSearchExpanded);
+      dom.btnMiniSearchFab.classList.toggle('hidden', expanded);
+      dom.quickSearchForm.classList.toggle('hidden', !expanded);
+      dom.btnCollapseSearch.classList.toggle('hidden', !expanded);
+
+      if (tab.kind === 'laws') {
+        const law = state.lawsByPcode.get(tab.pcode);
+        dom.quickSearchInput.placeholder = law ? `在「${law.name}」中搜尋條號或關鍵字...` : '搜尋本法條文...';
+      } else {
+        const it = state.interpsById.get(tab.interpId);
+        dom.quickSearchInput.placeholder = it ? `在「${it.case_no}」內搜尋關鍵字...` : '搜尋本則解釋內文...';
+      }
+    } else {
+      // 首頁維持展開的全法條搜尋列
+      state.miniSearchExpanded = false;
+      dom.thumbSearchDock.classList.remove('is-mini');
+      dom.viewWorkspace.classList.remove('has-mini-fab');
+      dom.btnMiniSearchFab.classList.add('hidden');
+      dom.quickSearchForm.classList.remove('hidden');
+      dom.btnCollapseSearch.classList.add('hidden');
+      dom.quickSearchInput.placeholder = '速跳「民 184」「釋 748」或搜尋法條...';
+    }
   }
 
   function moveTabOrder(fromId, toId) {
@@ -639,6 +691,8 @@
   function switchToTab(tabId, targetArticleToFlash = null) {
     saveActiveTabScroll();
     hideHighlightPopover();
+    state.miniSearchExpanded = false;
+    dom.searchDrawer.classList.add('hidden');
     const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     state.activeTabId = tab.id;
@@ -1500,7 +1554,7 @@
 
       ${
         item.title
-          ? `<div class="interp-block"><div class="interp-block-label">案名</div><div class="article-body" style="font-weight:700;">${TwLawParser.highlightText(TwLawParser.escapeHtml(item.title), hlQ)}</div></div>`
+          ? `<div class="interp-block" data-interp-sec="title"><div class="interp-block-label">案名</div><div class="article-body" style="font-weight:700;">${TwLawParser.highlightText(TwLawParser.escapeHtml(item.title), hlQ)}</div></div>`
           : ''
       }
       ${
@@ -1508,15 +1562,15 @@
           ? `<div class="article-note-chip" style="margin-bottom:12px;" data-edit-bm="${TwLawParser.escapeHtml(bmId)}">📝 ${TwLawParser.escapeHtml(bm.note)}</div>`
           : ''
       }
-      <div class="interp-block">
+      <div class="interp-block" data-interp-sec="issue">
         <div class="interp-block-label">${item.type === '釋字' ? '解釋爭點' : '案由 / 爭點'}</div>
         <div class="article-body" data-hl-key="interp:${TwLawParser.escapeHtml(item.id)}:issue" data-hl-label="${TwLawParser.escapeHtml(item.case_no + ' 爭點')}">${linkify(item.issue || '（無紀錄）')}</div>
       </div>
-      <div class="interp-block">
+      <div class="interp-block" data-interp-sec="holding">
         <div class="interp-block-label">${item.type === '釋字' ? '解釋文' : '主文'}</div>
         <div class="article-body" data-hl-key="interp:${TwLawParser.escapeHtml(item.id)}:holding" data-hl-label="${TwLawParser.escapeHtml(item.case_no + ' 主文')}">${linkify(item.holding || '（無紀錄）')}</div>
       </div>
-      <div class="interp-block">
+      <div class="interp-block" data-interp-sec="reason">
         <div class="interp-block-label">理由書摘要</div>
         <div class="article-body" data-hl-key="interp:${TwLawParser.escapeHtml(item.id)}:reason" data-hl-label="${TwLawParser.escapeHtml(item.case_no + ' 理由')}">${linkify(item.reasoning_summary || '（本號早期解釋未附理由書）')}</div>
       </div>
@@ -1890,7 +1944,7 @@
   }
 
   // =========================================================================
-  // 極速檢索與精準跳轉（看特定法條時僅檢索該部法典，首頁維持檢索全部）
+  // 極速檢索與精準跳轉（看特定法條或單個釋字時僅在該篇內檢索，首頁維持檢索全部）
   // =========================================================================
   function getScopedLawForSearch() {
     const tab = getActiveTab();
@@ -1900,15 +1954,76 @@
     return null;
   }
 
+  function getScopedInterpForSearch() {
+    const tab = getActiveTab();
+    if (state.section === 'interps' && tab && tab.kind === 'interps' && tab.mode === 'detail' && tab.interpId) {
+      return state.interpsById.get(tab.interpId) || null;
+    }
+    return null;
+  }
+
   function runFullTextSearch(query) {
     const q = query.trim();
     if (!q) {
       dom.searchDrawer.classList.add('hidden');
+      const scopedInterp = getScopedInterpForSearch();
+      if (scopedInterp) {
+        const tab = getActiveTab();
+        if (tab && tab.highlightQuery) {
+          tab.highlightQuery = '';
+          renderInterpDetail(tab);
+        }
+      }
       return;
     }
 
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = [];
+    const scopedInterp = getScopedInterpForSearch();
+    if (scopedInterp) {
+      const tab = getActiveTab();
+      if (tab) {
+        tab.highlightQuery = q;
+        renderInterpDetail(tab);
+      }
+      const sections = [
+        { sec: 'title', label: '案名', text: scopedInterp.title || '' },
+        { sec: 'issue', label: scopedInterp.type === '釋字' ? '解釋爭點' : '案由 / 爭點', text: scopedInterp.issue || '' },
+        { sec: 'holding', label: scopedInterp.type === '釋字' ? '解釋文' : '主文', text: scopedInterp.holding || '' },
+        { sec: 'reason', label: '理由書摘要', text: scopedInterp.reasoning_summary || '' }
+      ];
+      for (const s of sections) {
+        if (!s.text) continue;
+        const lower = s.text.toLowerCase();
+        if (terms.every((t) => lower.includes(t))) {
+          const firstIdx = lower.indexOf(terms[0]);
+          const start = Math.max(0, firstIdx - 25);
+          const snippet = (start > 0 ? '…' : '') + s.text.slice(start, start + 120);
+          hits.push({
+            kind: 'interp-sec',
+            sec: s.sec,
+            title: `${scopedInterp.case_no} · ${s.label}`,
+            snippet
+          });
+        }
+      }
+      dom.searchSummary.textContent = `「${scopedInterp.case_no}」內找到 ${hits.length} 處段落`;
+      dom.searchList.innerHTML = hits.length
+        ? hits
+            .map(
+              (h) => `
+            <div class="search-hit-item" data-hit-kind="interp-sec" data-interp-sec="${h.sec}">
+              <div class="search-hit-title">${TwLawParser.escapeHtml(h.title)}</div>
+              <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
+            </div>
+          `
+            )
+            .join('')
+        : `<div class="empty-state" style="padding:20px;">「${TwLawParser.escapeHtml(scopedInterp.case_no)}」內查無「${TwLawParser.escapeHtml(q)}」。</div>`;
+      dom.searchDrawer.classList.remove('hidden');
+      return;
+    }
+
     const scopedLaw = getScopedLawForSearch();
 
     if (scopedLaw) {
@@ -2058,6 +2173,12 @@
   async function executeQuickSubmit(rawQuery) {
     const q = (rawQuery || '').trim();
     if (!q) return;
+
+    const scopedInterp = getScopedInterpForSearch();
+    if (scopedInterp) {
+      runFullTextSearch(q);
+      return;
+    }
 
     const scopedLaw = getScopedLawForSearch();
     if (scopedLaw) {
@@ -2428,6 +2549,20 @@
   // 事件綁定
   // =========================================================================
   function bindEvents() {
+    // 輕觸頂端標題列滑動回到最上方
+    if (dom.topHeader) {
+      dom.topHeader.addEventListener('click', (e) => {
+        if (e.target.closest('button, a')) return;
+        const activeScrollEl =
+          state.section === 'bookmarks'
+            ? dom.viewBookmarks
+            : state.section === 'extra'
+            ? dom.viewExtra
+            : dom.viewWorkspace;
+        activeScrollEl?.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+
     dom.tabItems.forEach((btn) => {
       btn.addEventListener('click', () => switchSection(btn.dataset.section));
     });
@@ -2645,10 +2780,27 @@
       searchDebounce = setTimeout(() => runFullTextSearch(val), 180);
     });
 
+    dom.btnMiniSearchFab.addEventListener('click', () => {
+      setMiniSearchExpanded(true);
+    });
+
+    dom.btnCollapseSearch.addEventListener('click', () => {
+      dom.searchDrawer.classList.add('hidden');
+      setMiniSearchExpanded(false);
+    });
+
     dom.btnClearSearch.addEventListener('click', () => {
       dom.quickSearchInput.value = '';
       dom.btnClearSearch.classList.add('hidden');
       dom.searchDrawer.classList.add('hidden');
+      const scopedInterp = getScopedInterpForSearch();
+      if (scopedInterp) {
+        const tab = getActiveTab();
+        if (tab && tab.highlightQuery) {
+          tab.highlightQuery = '';
+          renderInterpDetail(tab);
+        }
+      }
       dom.quickSearchInput.focus();
     });
 
@@ -2668,7 +2820,12 @@
       const kind = hit.dataset.hitKind;
       dom.searchDrawer.classList.add('hidden');
 
-      if (kind === 'jump-law-art' || kind === 'law-art') {
+      if (kind === 'interp-sec') {
+        const targetSec = dom.viewWorkspace.querySelector(`.interp-block[data-interp-sec="${hit.dataset.interpSec}"]`);
+        if (targetSec) {
+          targetSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      } else if (kind === 'jump-law-art' || kind === 'law-art') {
         await openLawInTab(hit.dataset.pcode, hit.dataset.articleNo, kind === 'law-art' ? q : '', false);
       } else if (kind === 'law-name') {
         await openLawInTab(hit.dataset.pcode, null, '', false);
@@ -2899,6 +3056,9 @@
   }
 
   async function bootstrap() {
+    if (window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches) {
+      document.documentElement.classList.add('is-standalone');
+    }
     initPreferences();
     loadTabsFromStorage();
     bindEvents();
