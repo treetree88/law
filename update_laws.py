@@ -660,13 +660,28 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def next_version_string() -> str:
+    """讀取既有版本號（如 26.1.4）並將最後一位遞增為 26.1.5。"""
+    ver_path = DATA_DIR / "version.json"
+    if ver_path.exists():
+        try:
+            prev = json.loads(ver_path.read_text(encoding="utf-8"))
+            prev_ver = str(prev.get("version") or "").strip().lstrip("vV")
+            m = re.fullmatch(r"(\d+\.\d+)\.(\d+)", prev_ver)
+            if m:
+                return f"{m.group(1)}.{int(m.group(2)) + 1}"
+        except Exception:
+            pass
+    return "26.1.4"
+
+
 def write_version_file(now_dt: datetime, law_stats: dict[str, Any], interp_stats: dict[str, Any]) -> None:
     print("[3/3] 正在寫入版本與中繼資訊 (version.json)...")
     now_utc = now_dt.astimezone(timezone.utc)
     now_tpe = now_dt.astimezone(TZ_TAIPEI)
 
     version_doc = {
-        "version": now_tpe.strftime("%Y.%m.%d.%H%M"),
+        "version": next_version_string(),
         "updated_at_utc": now_utc.isoformat().replace("+00:00", "Z"),
         "updated_at_taipei": now_tpe.isoformat(),
         "law_dataset_update_date": law_stats["source_update_date"],

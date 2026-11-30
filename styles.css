@@ -111,6 +111,7 @@ html, body {
   padding: 0;
   width: 100%;
   height: 100%;
+  min-height: 100vh;
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
@@ -127,10 +128,15 @@ button, input, textarea {
   display: none !important;
 }
 
-/* 使用 position: fixed; inset: 0 解決 iOS 主畫面 PWA (standalone) 下方留白問題 */
+/* 使用 position: fixed + top/right/bottom/left: 0 + height: 100% 完整貼合 iOS 主畫面 PWA 全螢幕（含底部 Home 指示條區） */
 .app-shell {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 100%;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
   max-width: 720px;
@@ -190,6 +196,15 @@ button, input, textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.author-credit {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  user-select: none;
 }
 
 .icon-btn {
@@ -414,6 +429,14 @@ button, input, textarea {
   color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sticky-chap-caret {
+  font-size: 11px;
+  opacity: 0.75;
 }
 
 /* 右側數字進度列（純淨無框 iOS 索引風格：條號數字 + 圓點分隔） */
@@ -1191,7 +1214,7 @@ mark.user-hl {
 .bottom-tab-bar {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  padding: 6px 4px calc(var(--safe-bottom) + 6px);
+  padding: 6px 4px calc(max(var(--safe-bottom), 10px) + 4px);
   background: var(--bg-glass);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);

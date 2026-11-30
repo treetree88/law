@@ -1,6 +1,6 @@
 {
-  "name": "台灣法典｜隨身法條與釋字查詢",
-  "short_name": "台灣法典",
+  "name": "全國法規資料庫｜隨身法條與釋字查詢",
+  "short_name": "全國法規資料庫",
   "description": "支援離線閱讀、快速跳轉、法條超連結與雲端自動更新的 iOS PWA 法律工具",
   "start_url": "./index.html",
   "scope": "./",

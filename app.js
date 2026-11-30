@@ -68,7 +68,6 @@
     versionBadge: document.getElementById('version-badge'),
     btnDisplaySettings: document.getElementById('btn-display-settings'),
     workspaceTabsBar: document.getElementById('workspace-tabs-bar'),
-    btnTabDirectory: document.getElementById('btn-tab-directory'),
     workspaceTabsPinned: document.getElementById('workspace-tabs-pinned'),
     workspaceTabsScroll: document.getElementById('workspace-tabs-scroll'),
     btnNewTab: document.getElementById('btn-new-tab'),
@@ -261,15 +260,26 @@
     }
   }
 
+  function formatVersionTime(ver) {
+    const raw = ver?.updated_at_taipei || ver?.updated_at_utc || '';
+    if (!raw) return ver?.law_dataset_update_date || '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
   function updateVersionUI() {
     if (!state.version) {
       dom.versionBadge.textContent = '離線未就緒';
       return;
     }
     const c = state.version.counts || {};
+    const verTime = formatVersionTime(state.version);
     dom.versionBadge.textContent = `v${state.version.version} · ${c.total_laws || state.lawIndex.length} 法 / ${c.total_interpretations || state.interps.length} 釋`;
     dom.settingsDataInfo.textContent =
-      `目前版本：${state.version.version}\n` +
+      `目前版本：v${state.version.version}\n` +
+      `雲端更新時間：${verTime}\n` +
       `法規資料基準日：${state.version.law_dataset_update_date || '-'}\n` +
       `已快取核心法典 ${state.coreLaws.length} 部、擴充法規 ${state.extraLawsMap.size} 部、釋字/憲判 ${state.interps.length} 筆。`;
   }
@@ -328,9 +338,9 @@
         const extraUpdated = await downloadFullDataFromNetwork(remoteVer);
         renderCurrentView();
         const extraMsg = extraUpdated > 0 ? `（含 ${extraUpdated} 部已下載擴充法規）` : '';
-        showToast(hadOld ? `已更新至最新版本 ${remoteVer.version}${extraMsg}` : '離線法規資料庫載入完成');
+        showToast(hadOld ? `已更新至最新版本 v${remoteVer.version}${extraMsg}` : '離線法規資料庫載入完成');
       } else if (manual) {
-        showToast(`已是最新版本（${remoteVer.version}）`);
+        showToast(`已是最新版本 v${remoteVer.version}（更新時間：${formatVersionTime(remoteVer)}）`, 3200);
       }
     } catch (err) {
       console.warn('檢查雲端更新失敗（可能為離線狀態）:', err);
@@ -478,26 +488,11 @@
     }
   }
 
-  function updateDirectoryButtonVisibility() {
-    const tab = getActiveTab();
-    const showWorkspace = state.section === 'laws' || state.section === 'interps';
-    const inReader =
-      showWorkspace &&
-      tab &&
-      ((tab.kind === 'laws' && tab.mode === 'law') || (tab.kind === 'interps' && tab.mode === 'detail'));
-    dom.btnTabDirectory.classList.toggle('hidden', !inReader);
-    if (inReader) {
-      dom.btnTabDirectory.textContent = '目錄';
-    }
-  }
-
   function renderWorkspaceTabsStrip() {
     const showWorkspace = state.section === 'laws' || state.section === 'interps';
     dom.workspaceTabsBar.classList.toggle('hidden', !showWorkspace);
     dom.thumbSearchDock.classList.toggle('hidden', !showWorkspace);
     if (!showWorkspace) return;
-
-    updateDirectoryButtonVisibility();
 
     const homeTab = state.tabs[0];
     if (homeTab && homeTab.id === 'tab_home') {
@@ -539,7 +534,7 @@
         return;
       }
     }
-    dom.quickSearchInput.placeholder = '速跳「民 184」「釋 748」「憲判 111年8號」或搜尋全部法條...';
+    dom.quickSearchInput.placeholder = '速跳「民 184」「釋 748」或搜尋法條...';
   }
 
   function moveTabOrder(fromId, toId) {
@@ -1151,7 +1146,7 @@
       const range = currentEl.dataset.range || '';
       dom.stickyChapterBar.innerHTML =
         `<span class="sticky-chap-name">${TwLawParser.escapeHtml(currentEl.dataset.crumb || '')}</span>` +
-        (range ? `<span class="sticky-chap-range">${TwLawParser.escapeHtml(range)}</span>` : '');
+        `<span class="sticky-chap-range">${TwLawParser.escapeHtml(range)}<span class="sticky-chap-caret">▾</span></span>`;
       dom.stickyChapterBar.classList.remove('hidden');
     } else {
       dom.stickyChapterBar.classList.add('hidden');
@@ -2435,24 +2430,6 @@
   function bindEvents() {
     dom.tabItems.forEach((btn) => {
       btn.addEventListener('click', () => switchSection(btn.dataset.section));
-    });
-
-    // 最左側「目錄」按鈕（切回置頂的「首頁」或釋字總覽）
-    dom.btnTabDirectory.addEventListener('click', () => {
-      const tab = getActiveTab();
-      if (!tab) return;
-      hideHighlightPopover();
-      if (tab.kind === 'laws') {
-        switchToTab('tab_home');
-      } else {
-        tab.mode = 'list';
-        tab.interpId = null;
-        tab.title = '釋字／憲判總覽';
-        tab.scrollTop = 0;
-        persistTabs();
-        renderWorkspaceTabsStrip();
-        renderInterpList(tab);
-      }
     });
 
     dom.workspaceTabsPinned.addEventListener('click', (e) => {

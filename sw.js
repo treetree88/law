@@ -1,4 +1,4 @@
-const APP_CACHE = 'tw-law-shell-v5';
+const APP_CACHE = 'tw-law-shell-v6';
 const DATA_CACHE = 'tw-law-data-v1';
 
 const SHELL_ASSETS = [
