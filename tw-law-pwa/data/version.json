@@ -1,0 +1,26 @@
+{
+  "version": "2026.11.30.1926",
+  "updated_at_utc": "2026-11-30T11:26:54.894888Z",
+  "updated_at_taipei": "2026-11-30T19:26:54.894888+08:00",
+  "law_dataset_update_date": "2026/11/20 上午 12:00:00",
+  "counts": {
+    "total_laws": 1351,
+    "active_laws": 1029,
+    "abandoned_laws": 322,
+    "core_laws": 15,
+    "extra_laws": 1336,
+    "shizi": 813,
+    "xianpan": 59,
+    "total_interpretations": 872
+  },
+  "sources": {
+    "laws": "https://law.moj.gov.tw/api/Ch/Law/json",
+    "shizi": "kong0107/jyi (mirror)",
+    "xianpan": "kong0107/cons.judicial (mirror)"
+  },
+  "checksums": {
+    "core_laws.json": "b4b88a794296e91ff5edb7b828e4010c7c1730e3c626472425347696700bf9d0",
+    "law_index.json": "fc4424b27182468fe36e14968ae4ad8824301b19408f0537cbb869f13194d609",
+    "interpretations.json": "bc1f5ad68dfe82614d61684ccb9c4d97478ae99628ab7c1edec094966e6c3c02"
+  }
+}

@@ -1,0 +1,47 @@
+name: Manual Update Taiwan Laws & Interpretations
+
+on:
+  workflow_dispatch:
+    inputs:
+      full_refresh:
+        description: '忽略釋字/憲判字快取並強制重新抓取全部內容'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-laws:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Run update_laws.py
+        run: |
+          if [ "${{ inputs.full_refresh }}" = "true" ]; then
+            python update_laws.py --full-refresh
+          else
+            python update_laws.py
+          fi
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then
+            echo "法規與解釋資料無異動，略過提交。"
+          else
+            VERSION=$(python -c "import json; print(json.load(open('data/version.json', encoding='utf-8'))['version'])")
+            git commit -m "chore(data): 手動同步法規與大法官解釋 (${VERSION})"
+            git push
+          fi

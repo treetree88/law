@@ -1,0 +1,2770 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEYS = {
+    THEME: 'twlaw_theme_v1',
+    FONT_SIZE: 'twlaw_font_size_v1',
+    TABS: 'twlaw_workspace_tabs_v1',
+    ACTIVE_TAB: 'twlaw_active_tab_v1',
+    PINNED_PCODES: 'twlaw_pinned_pcodes_v1',
+    LAW_COLORS: 'twlaw_law_colors_v1'
+  };
+
+  const LAW_COLOR_PRESETS = [
+    { id: 'blue', label: '藍色', hex: '#0a66ff' },
+    { id: 'red', label: '紅色', hex: '#dc2626' },
+    { id: 'amber', label: '黃色', hex: '#d97706' },
+    { id: 'emerald', label: '綠色', hex: '#059669' },
+    { id: 'purple', label: '紫色', hex: '#7c3aed' },
+    { id: 'teal', label: '青色', hex: '#0d9488' },
+    { id: 'pink', label: '粉色', hex: '#db2777' }
+  ];
+
+  const state = {
+    version: null,
+    coreLaws: [],
+    extraLawsMap: new Map(),
+    lawsByPcode: new Map(),
+    lawIndex: [],
+    lawIndexMap: new Map(),
+    lawLookup: new Map(),
+    interps: [],
+    interpsById: new Map(),
+    bookmarksMap: new Map(),
+    highlightsByTarget: new Map(), // targetKey -> array of highlight records
+    highlightsById: new Map(),     // id -> highlight record
+    pinnedPcodes: [],              // 使用者自訂置頂法典 pcode 順序
+    lawColors: {},                 // { [pcode]: 'blue' | 'red' | ... }
+
+    section: 'laws',
+    tabs: [],
+    activeTabId: null,
+    lastTabByKind: { laws: null, interps: null },
+
+    bookmarkFilter: 'all', // 'all' | 'law' | 'interp' | 'notes' | 'highlights'
+    bookmarkSearch: '',
+    extraFilter: 'all',
+    extraHideAbandoned: true,
+    extraSearch: '',
+    extraLimit: 60,
+    pinSearch: '',
+
+    // 閱讀器章節軌道與固定表頭狀態
+    chapterAnchors: [],     // [{ domId, label, level, numLabel }]
+    railMilestones: [],     // [{ label, num, domId }]
+    activeChapterText: '',
+
+    // 劃重點暫存選取區段
+    pendingSelection: null, // { targetKey, start, end, text, label }
+    pendingRemoveHlId: null,
+
+    sheetStack: [],
+    editingBookmarkId: null
+  };
+
+  const dom = {
+    mainViewport: document.getElementById('main-viewport'),
+    versionBadge: document.getElementById('version-badge'),
+    btnDisplaySettings: document.getElementById('btn-display-settings'),
+    workspaceTabsBar: document.getElementById('workspace-tabs-bar'),
+    btnTabDirectory: document.getElementById('btn-tab-directory'),
+    workspaceTabsScroll: document.getElementById('workspace-tabs-scroll'),
+    btnNewTab: document.getElementById('btn-new-tab'),
+    stickyChapterBar: document.getElementById('sticky-chapter-bar'),
+    viewWorkspace: document.getElementById('view-workspace'),
+    viewBookmarks: document.getElementById('view-bookmarks'),
+    viewExtra: document.getElementById('view-extra'),
+    chapterRail: document.getElementById('chapter-rail'),
+    chapterRailBubble: document.getElementById('chapter-rail-bubble'),
+    highlightPopover: document.getElementById('highlight-popover'),
+    btnHlAdd: document.getElementById('btn-hl-add'),
+    btnHlRemove: document.getElementById('btn-hl-remove'),
+
+    thumbSearchDock: document.getElementById('thumb-search-dock'),
+    quickSearchForm: document.getElementById('quick-search-form'),
+    quickSearchInput: document.getElementById('quick-search-input'),
+    btnClearSearch: document.getElementById('btn-clear-search'),
+    searchDrawer: document.getElementById('search-results-drawer'),
+    searchSummary: document.getElementById('search-results-summary'),
+    searchList: document.getElementById('search-results-list'),
+    btnCloseDrawer: document.getElementById('btn-close-drawer'),
+    tabItems: Array.from(document.querySelectorAll('.bottom-tab-bar .tab-item')),
+
+    // Bottom Sheet
+    sheetOverlay: document.getElementById('bottom-sheet-overlay'),
+    bottomSheet: document.getElementById('bottom-sheet'),
+    sheetDragZone: document.getElementById('sheet-drag-zone'),
+    btnSheetBack: document.getElementById('btn-sheet-back'),
+    sheetTitle: document.getElementById('sheet-title'),
+    sheetBody: document.getElementById('sheet-body'),
+    sheetFooter: document.getElementById('sheet-footer'),
+    btnSheetClose: document.getElementById('btn-sheet-close'),
+    btnSheetBookmark: document.getElementById('btn-sheet-bookmark'),
+    btnSheetOpenTab: document.getElementById('btn-sheet-open-tab'),
+
+    // Settings Modal
+    settingsOverlay: document.getElementById('settings-overlay'),
+    btnCloseSettings: document.getElementById('btn-close-settings'),
+    themeButtons: Array.from(document.querySelectorAll('#theme-segmented button')),
+    fontSizeRange: document.getElementById('font-size-range'),
+    fontSizeValue: document.getElementById('font-size-value'),
+    btnFontDec: document.getElementById('btn-font-dec'),
+    btnFontInc: document.getElementById('btn-font-inc'),
+    settingsLawColorGroup: document.getElementById('settings-law-color-group'),
+    settingsLawColorLabel: document.getElementById('settings-law-color-label'),
+    settingsLawColorSwatches: document.getElementById('settings-law-color-swatches'),
+    settingsDataInfo: document.getElementById('settings-data-info'),
+    btnForceUpdate: document.getElementById('btn-force-update'),
+
+    // Pin & Color Modal
+    pinOverlay: document.getElementById('pin-overlay'),
+    btnClosePin: document.getElementById('btn-close-pin'),
+    pinSearchInput: document.getElementById('pin-search-input'),
+    btnResetPins: document.getElementById('btn-reset-pins'),
+    pinModalList: document.getElementById('pin-modal-list'),
+
+    // Note Modal
+    noteOverlay: document.getElementById('note-overlay'),
+    btnCloseNote: document.getElementById('btn-close-note'),
+    noteModalTitle: document.getElementById('note-modal-title'),
+    notePreview: document.getElementById('note-target-preview'),
+    noteTextarea: document.getElementById('note-textarea'),
+    btnDeleteBookmark: document.getElementById('btn-delete-bookmark'),
+    btnSaveNote: document.getElementById('btn-save-note'),
+
+    toast: document.getElementById('toast'),
+    metaThemeColor: document.getElementById('meta-theme-color')
+  };
+
+  let toastTimer = null;
+  function showToast(msg, duration = 2600) {
+    dom.toast.textContent = msg;
+    dom.toast.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => dom.toast.classList.add('hidden'), duration);
+  }
+
+  // =========================================================================
+  // 外觀設定：深淺模式與字體大小
+  // =========================================================================
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(STORAGE_KEYS.THEME, theme);
+    dom.themeButtons.forEach((b) => b.classList.toggle('active', b.dataset.themeVal === theme));
+
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const isDark = theme === 'dark' || (theme === 'auto' && prefersDark);
+    if (dom.metaThemeColor) {
+      dom.metaThemeColor.setAttribute('content', isDark ? '#0b1120' : '#f2f4f8');
+    }
+  }
+
+  function applyFontSize(px) {
+    const clamped = Math.min(24, Math.max(14, Number(px) || 17));
+    document.documentElement.style.setProperty('--article-font-size', `${clamped}px`);
+    localStorage.setItem(STORAGE_KEYS.FONT_SIZE, String(clamped));
+    dom.fontSizeRange.value = String(clamped);
+    dom.fontSizeValue.textContent = `${clamped}px`;
+  }
+
+  function initPreferences() {
+    applyTheme(localStorage.getItem(STORAGE_KEYS.THEME) || 'auto');
+    applyFontSize(localStorage.getItem(STORAGE_KEYS.FONT_SIZE) || '17');
+    try {
+      const savedColors = JSON.parse(localStorage.getItem(STORAGE_KEYS.LAW_COLORS) || '{}');
+      if (savedColors && typeof savedColors === 'object') state.lawColors = savedColors;
+    } catch (_) {}
+    try {
+      const savedPins = JSON.parse(localStorage.getItem(STORAGE_KEYS.PINNED_PCODES) || 'null');
+      if (Array.isArray(savedPins)) state.pinnedPcodes = savedPins;
+    } catch (_) {}
+  }
+
+  function getLawColor(pcode) {
+    return (pcode && state.lawColors[pcode]) || 'blue';
+  }
+
+  function setLawColor(pcode, colorId) {
+    if (!pcode) return;
+    if (colorId === 'blue') {
+      delete state.lawColors[pcode];
+    } else {
+      state.lawColors[pcode] = colorId;
+    }
+    localStorage.setItem(STORAGE_KEYS.LAW_COLORS, JSON.stringify(state.lawColors));
+    applyActiveLawColorToViewport();
+    renderCurrentView();
+  }
+
+  function applyActiveLawColorToViewport() {
+    const tab = getActiveTab();
+    if ((state.section === 'laws' || state.section === 'interps') && tab && tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) {
+      dom.mainViewport.setAttribute('data-law-color', getLawColor(tab.pcode));
+    } else {
+      dom.mainViewport.removeAttribute('data-law-color');
+    }
+  }
+
+  function getPinnedPcodes() {
+    if (Array.isArray(state.pinnedPcodes) && state.pinnedPcodes.length > 0) {
+      return state.pinnedPcodes.filter((p) => state.lawsByPcode.has(p) || state.lawIndexMap.has(p));
+    }
+    return state.coreLaws.map((l) => l.pcode);
+  }
+
+  function savePinnedPcodes(list) {
+    state.pinnedPcodes = list;
+    localStorage.setItem(STORAGE_KEYS.PINNED_PCODES, JSON.stringify(list));
+  }
+
+  // =========================================================================
+  // 資料載入與手動同步
+  // =========================================================================
+  async function fetchJson(url, noStore = false) {
+    const res = await fetch(url, noStore ? { cache: 'no-store' } : {});
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${url})`);
+    return res.json();
+  }
+
+  function rebuildIndexes() {
+    state.lawsByPcode.clear();
+    for (const law of state.coreLaws) {
+      state.lawsByPcode.set(law.pcode, law);
+    }
+    for (const [pcode, law] of state.extraLawsMap.entries()) {
+      state.lawsByPcode.set(pcode, law);
+    }
+
+    state.lawIndexMap.clear();
+    for (const item of state.lawIndex) {
+      state.lawIndexMap.set(item.pcode, item);
+    }
+    state.lawLookup = TwLawParser.buildLawLookup(state.lawIndex);
+
+    state.interpsById.clear();
+    for (const item of state.interps) {
+      state.interpsById.set(item.id, item);
+    }
+  }
+
+  function rebuildHighlightsIndex(list) {
+    state.highlightsByTarget.clear();
+    state.highlightsById.clear();
+    for (const hl of list) {
+      state.highlightsById.set(hl.id, hl);
+      if (!state.highlightsByTarget.has(hl.targetKey)) {
+        state.highlightsByTarget.set(hl.targetKey, []);
+      }
+      state.highlightsByTarget.get(hl.targetKey).push(hl);
+    }
+  }
+
+  function updateVersionUI() {
+    if (!state.version) {
+      dom.versionBadge.textContent = '離線未就緒';
+      return;
+    }
+    const c = state.version.counts || {};
+    dom.versionBadge.textContent = `v${state.version.version} · ${c.total_laws || state.lawIndex.length} 法 / ${c.total_interpretations || state.interps.length} 釋`;
+    dom.settingsDataInfo.textContent =
+      `目前版本：${state.version.version}\n` +
+      `法規資料基準日：${state.version.law_dataset_update_date || '-'}\n` +
+      `已快取核心法典 ${state.coreLaws.length} 部、擴充法規 ${state.extraLawsMap.size} 部、釋字/憲判 ${state.interps.length} 筆。`;
+  }
+
+  async function syncDownloadedExtraLaws(newIndexList) {
+    const indexByPcode = new Map(newIndexList.map((x) => [x.pcode, x]));
+    let updatedCount = 0;
+    for (const [pcode, localLaw] of Array.from(state.extraLawsMap.entries())) {
+      const remoteMeta = indexByPcode.get(pcode);
+      if (remoteMeta && remoteMeta.modified_date !== localLaw.modified_date) {
+        try {
+          const fresh = await fetchJson(`./data/extra_laws/${pcode}.json`, true);
+          await TwLawDB.putExtraLaw(fresh);
+          state.extraLawsMap.set(pcode, fresh);
+          updatedCount++;
+        } catch (err) {
+          console.warn('更新擴充法規失敗:', pcode, err);
+        }
+      }
+    }
+    return updatedCount;
+  }
+
+  async function downloadFullDataFromNetwork(remoteVersion) {
+    const [coreDoc, interpDoc, indexDoc] = await Promise.all([
+      fetchJson('./data/core_laws.json', true),
+      fetchJson('./data/interpretations.json', true),
+      fetchJson('./data/law_index.json', true)
+    ]);
+
+    state.coreLaws = coreDoc.laws || [];
+    state.interps = interpDoc.items || [];
+    state.lawIndex = indexDoc.laws || [];
+    state.version = remoteVersion;
+
+    const extraUpdated = await syncDownloadedExtraLaws(state.lawIndex);
+
+    await Promise.all([
+      TwLawDB.putDataset('core_laws', coreDoc),
+      TwLawDB.putDataset('interpretations', interpDoc),
+      TwLawDB.putDataset('law_index', indexDoc),
+      TwLawDB.putDataset('version', remoteVersion)
+    ]);
+
+    rebuildIndexes();
+    updateVersionUI();
+    return extraUpdated;
+  }
+
+  async function checkCloudUpdates(manual = false) {
+    try {
+      const remoteVer = await fetchJson('./data/version.json', true);
+      if (!state.version || remoteVer.version !== state.version.version) {
+        const hadOld = Boolean(state.version);
+        if (hadOld) showToast('偵測到新法規版本，正在更新...');
+        const extraUpdated = await downloadFullDataFromNetwork(remoteVer);
+        renderCurrentView();
+        const extraMsg = extraUpdated > 0 ? `（含 ${extraUpdated} 部已下載擴充法規）` : '';
+        showToast(hadOld ? `已更新至最新版本 ${remoteVer.version}${extraMsg}` : '離線法規資料庫載入完成');
+      } else if (manual) {
+        showToast(`已是最新版本（${remoteVer.version}）`);
+      }
+    } catch (err) {
+      console.warn('檢查雲端更新失敗（可能為離線狀態）:', err);
+      if (manual) showToast('目前無法連線至雲端，使用離線快取中');
+    }
+  }
+
+  async function initData() {
+    const [cachedVersion, cachedCore, cachedInterps, cachedIndex, cachedExtraList, bookmarks, highlights] =
+      await Promise.all([
+        TwLawDB.getDataset('version'),
+        TwLawDB.getDataset('core_laws'),
+        TwLawDB.getDataset('interpretations'),
+        TwLawDB.getDataset('law_index'),
+        TwLawDB.getAllExtraLaws(),
+        TwLawDB.getAllBookmarks(),
+        TwLawDB.getAllHighlights()
+      ]);
+
+    for (const law of cachedExtraList) {
+      state.extraLawsMap.set(law.pcode, law);
+    }
+    for (const bm of bookmarks) {
+      state.bookmarksMap.set(bm.id, bm);
+    }
+    rebuildHighlightsIndex(highlights);
+
+    if (cachedCore && cachedInterps && cachedIndex && cachedVersion) {
+      state.version = cachedVersion;
+      state.coreLaws = cachedCore.laws || [];
+      state.interps = cachedInterps.items || [];
+      state.lawIndex = cachedIndex.laws || [];
+      rebuildIndexes();
+      updateVersionUI();
+      renderAll();
+      checkCloudUpdates(false);
+    } else {
+      dom.viewWorkspace.innerHTML = '<div class="empty-state">首次啟動正在下載法規與釋字資料庫，請稍候...</div>';
+      await checkCloudUpdates(false);
+      renderAll();
+    }
+  }
+
+  // =========================================================================
+  // 雙重分頁管理：Workspace Tabs（含最左「目錄」鈕 + 拖曳調序）
+  // =========================================================================
+  function createTabId() {
+    return 'tab_' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function makeDefaultTab(kind) {
+    if (kind === 'interps') {
+      return {
+        id: createTabId(),
+        kind: 'interps',
+        mode: 'list',
+        title: '釋字／憲判總覽',
+        interpId: null,
+        interpTypeFilter: 'all',
+        interpFilterText: '',
+        interpLimit: 40,
+        scrollTop: 0
+      };
+    }
+    return {
+      id: createTabId(),
+      kind: 'laws',
+      mode: 'home',
+      title: '首頁',
+      pcode: null,
+      activeArticleNo: null,
+      highlightQuery: '',
+      scrollTop: 0
+    };
+  }
+
+  function loadTabsFromStorage() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.TABS) || '[]');
+      const savedActive = localStorage.getItem(STORAGE_KEYS.ACTIVE_TAB);
+      if (Array.isArray(saved) && saved.length > 0) {
+        for (const t of saved) {
+          if (t.title === '法典首頁') t.title = '首頁';
+        }
+        state.tabs = saved;
+        state.activeTabId = saved.some((t) => t.id === savedActive) ? savedActive : saved[0].id;
+        for (const t of state.tabs) {
+          state.lastTabByKind[t.kind] = t.id;
+        }
+        return;
+      }
+    } catch (_) {}
+    const t1 = makeDefaultTab('laws');
+    const t2 = makeDefaultTab('interps');
+    state.tabs = [t1, t2];
+    state.activeTabId = t1.id;
+    state.lastTabByKind = { laws: t1.id, interps: t2.id };
+  }
+
+  function persistTabs() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.TABS, JSON.stringify(state.tabs));
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_TAB, state.activeTabId || '');
+    } catch (_) {}
+  }
+
+  function getActiveTab() {
+    return state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
+  }
+
+  function saveActiveTabScroll() {
+    const tab = getActiveTab();
+    if (tab && (state.section === 'laws' || state.section === 'interps')) {
+      tab.scrollTop = dom.viewWorkspace.scrollTop;
+      persistTabs();
+    }
+  }
+
+  function updateDirectoryButtonVisibility() {
+    const tab = getActiveTab();
+    const showWorkspace = state.section === 'laws' || state.section === 'interps';
+    const inReader =
+      showWorkspace &&
+      tab &&
+      ((tab.kind === 'laws' && tab.mode === 'law') || (tab.kind === 'interps' && tab.mode === 'detail'));
+    dom.btnTabDirectory.classList.toggle('hidden', !inReader);
+    if (inReader) {
+      dom.btnTabDirectory.textContent = '目錄';
+    }
+  }
+
+  function renderWorkspaceTabsStrip() {
+    const showWorkspace = state.section === 'laws' || state.section === 'interps';
+    dom.workspaceTabsBar.classList.toggle('hidden', !showWorkspace);
+    dom.thumbSearchDock.classList.toggle('hidden', !showWorkspace);
+    if (!showWorkspace) return;
+
+    updateDirectoryButtonVisibility();
+
+    dom.workspaceTabsScroll.innerHTML = state.tabs
+      .map((t) => {
+        const isActive = t.id === state.activeTabId;
+        const dotClass = t.kind === 'interps' ? 'ws-tab-dot interp' : 'ws-tab-dot';
+        const dotColorAttr = t.kind === 'laws' && t.pcode ? `data-law-color="${getLawColor(t.pcode)}"` : '';
+        const showClose = state.tabs.length > 1;
+        return `
+          <div class="ws-tab ${isActive ? 'active' : ''}" role="tab" aria-selected="${isActive}" draggable="true" data-tab-id="${t.id}">
+            <span class="${dotClass}" ${dotColorAttr}></span>
+            <span class="ws-tab-label">${TwLawParser.escapeHtml(t.title)}</span>
+            ${showClose ? `<button class="ws-tab-close" type="button" data-close-tab="${t.id}" aria-label="關閉分頁">✕</button>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+    updateSearchBarScope();
+  }
+
+  function updateSearchBarScope() {
+    const tab = getActiveTab();
+    if (state.section === 'laws' && tab && tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) {
+      const law = state.lawsByPcode.get(tab.pcode);
+      if (law) {
+        dom.quickSearchInput.placeholder = `在「${law.name}」中搜尋條號或關鍵字...`;
+        return;
+      }
+    }
+    dom.quickSearchInput.placeholder = '速跳「民 184」「釋 748」「憲判 111年8號」或搜尋全部法條...';
+  }
+
+  function moveTabOrder(fromId, toId) {
+    if (!fromId || !toId || fromId === toId) return;
+    const fromIdx = state.tabs.findIndex((t) => t.id === fromId);
+    const toIdx = state.tabs.findIndex((t) => t.id === toId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = state.tabs.splice(fromIdx, 1);
+    state.tabs.splice(toIdx, 0, moved);
+    persistTabs();
+    renderWorkspaceTabsStrip();
+  }
+
+  function setupTabReordering() {
+    let draggedId = null;
+
+    // 桌機版原生拖曳排序
+    dom.workspaceTabsScroll.addEventListener('dragstart', (e) => {
+      const tabEl = e.target.closest('.ws-tab');
+      if (!tabEl || e.target.closest('[data-close-tab]')) return;
+      draggedId = tabEl.dataset.tabId;
+      tabEl.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggedId);
+      }
+    });
+
+    dom.workspaceTabsScroll.addEventListener('dragover', (e) => {
+      if (!draggedId) return;
+      e.preventDefault();
+      const targetEl = e.target.closest('.ws-tab');
+      dom.workspaceTabsScroll.querySelectorAll('.ws-tab.drag-over').forEach((el) => el.classList.remove('drag-over'));
+      if (targetEl && targetEl.dataset.tabId !== draggedId) {
+        targetEl.classList.add('drag-over');
+      }
+    });
+
+    dom.workspaceTabsScroll.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const targetEl = e.target.closest('.ws-tab');
+      if (draggedId && targetEl && targetEl.dataset.tabId !== draggedId) {
+        moveTabOrder(draggedId, targetEl.dataset.tabId);
+      }
+      draggedId = null;
+    });
+
+    dom.workspaceTabsScroll.addEventListener('dragend', () => {
+      draggedId = null;
+      dom.workspaceTabsScroll.querySelectorAll('.ws-tab').forEach((el) => el.classList.remove('dragging', 'drag-over'));
+    });
+
+    // 手機觸控長按 220ms 左右拖曳調序
+    let touchTimer = null;
+    let touchDragId = null;
+
+    dom.workspaceTabsScroll.addEventListener(
+      'touchstart',
+      (e) => {
+        const tabEl = e.target.closest('.ws-tab');
+        if (!tabEl || e.target.closest('[data-close-tab]')) return;
+        const id = tabEl.dataset.tabId;
+        touchTimer = setTimeout(() => {
+          touchDragId = id;
+          tabEl.classList.add('dragging');
+          if (navigator.vibrate) navigator.vibrate(15);
+        }, 220);
+      },
+      { passive: true }
+    );
+
+    dom.workspaceTabsScroll.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!touchDragId) {
+          clearTimeout(touchTimer);
+          return;
+        }
+        if (e.cancelable) e.preventDefault();
+        const touch = e.touches[0];
+        const overEl = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.ws-tab');
+        if (overEl && overEl.dataset.tabId && overEl.dataset.tabId !== touchDragId) {
+          moveTabOrder(touchDragId, overEl.dataset.tabId);
+          const newDraggedEl = dom.workspaceTabsScroll.querySelector(`[data-tab-id="${touchDragId}"]`);
+          if (newDraggedEl) newDraggedEl.classList.add('dragging');
+        }
+      },
+      { passive: false }
+    );
+
+    const endTouchDrag = () => {
+      clearTimeout(touchTimer);
+      if (touchDragId) {
+        touchDragId = null;
+        dom.workspaceTabsScroll.querySelectorAll('.ws-tab').forEach((el) => el.classList.remove('dragging', 'drag-over'));
+      }
+    };
+    dom.workspaceTabsScroll.addEventListener('touchend', endTouchDrag);
+    dom.workspaceTabsScroll.addEventListener('touchcancel', endTouchDrag);
+  }
+
+  function switchToTab(tabId, targetArticleToFlash = null) {
+    saveActiveTabScroll();
+    hideHighlightPopover();
+    const tab = state.tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    state.activeTabId = tab.id;
+    state.lastTabByKind[tab.kind] = tab.id;
+    state.section = tab.kind;
+    updateBottomTabBarUI();
+    persistTabs();
+    renderWorkspaceTabsStrip();
+    renderWorkspaceView(targetArticleToFlash);
+  }
+
+  function openNewTab(kind, opts = {}, replaceIfEmpty = false) {
+    saveActiveTabScroll();
+    hideHighlightPopover();
+    const current = getActiveTab();
+    if (
+      replaceIfEmpty &&
+      current &&
+      current.kind === kind &&
+      ((kind === 'laws' && current.mode === 'home') || (kind === 'interps' && current.mode === 'list' && !current.interpFilterText))
+    ) {
+      Object.assign(current, opts, { scrollTop: 0 });
+      state.section = kind;
+      state.lastTabByKind[kind] = current.id;
+      updateBottomTabBarUI();
+      persistTabs();
+      renderWorkspaceTabsStrip();
+      renderWorkspaceView(opts.activeArticleNo || null);
+      return current;
+    }
+
+    const tab = { ...makeDefaultTab(kind), ...opts, id: createTabId(), scrollTop: 0 };
+    state.tabs.push(tab);
+    state.activeTabId = tab.id;
+    state.lastTabByKind[kind] = tab.id;
+    state.section = kind;
+    updateBottomTabBarUI();
+    persistTabs();
+    renderWorkspaceTabsStrip();
+    renderWorkspaceView(opts.activeArticleNo || null);
+    requestAnimationFrame(() => {
+      const el = dom.workspaceTabsScroll.querySelector(`[data-tab-id="${tab.id}"]`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+    return tab;
+  }
+
+  function closeTab(tabId) {
+    if (state.tabs.length <= 1) return;
+    const idx = state.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const wasActive = state.activeTabId === tabId;
+    state.tabs.splice(idx, 1);
+    if (wasActive) {
+      const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
+      state.activeTabId = next.id;
+      state.section = next.kind;
+      state.lastTabByKind[next.kind] = next.id;
+      updateBottomTabBarUI();
+    }
+    persistTabs();
+    renderWorkspaceTabsStrip();
+    renderWorkspaceView();
+  }
+
+  function updateBottomTabBarUI() {
+    dom.tabItems.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.section === state.section);
+    });
+    dom.viewWorkspace.classList.toggle('hidden', state.section !== 'laws' && state.section !== 'interps');
+    dom.viewBookmarks.classList.toggle('hidden', state.section !== 'bookmarks');
+    dom.viewExtra.classList.toggle('hidden', state.section !== 'extra');
+    if (state.section !== 'laws' && state.section !== 'interps') {
+      dom.stickyChapterBar.classList.add('hidden');
+      dom.chapterRail.classList.add('hidden');
+      dom.viewWorkspace.classList.remove('has-rail');
+    }
+  }
+
+  function switchSection(section) {
+    saveActiveTabScroll();
+    hideHighlightPopover();
+    state.section = section;
+    updateBottomTabBarUI();
+
+    if (section === 'laws' || section === 'interps') {
+      const active = getActiveTab();
+      if (!active || active.kind !== section) {
+        const candidateId = state.lastTabByKind[section];
+        const candidate = state.tabs.find((t) => t.id === candidateId) || state.tabs.find((t) => t.kind === section);
+        if (candidate) {
+          state.activeTabId = candidate.id;
+        } else {
+          const created = makeDefaultTab(section);
+          state.tabs.push(created);
+          state.activeTabId = created.id;
+        }
+      }
+      state.lastTabByKind[section] = state.activeTabId;
+      persistTabs();
+      renderWorkspaceTabsStrip();
+      renderWorkspaceView();
+    } else {
+      renderWorkspaceTabsStrip();
+      if (section === 'bookmarks') renderBookmarksView();
+      if (section === 'extra') renderExtraLawsView();
+    }
+  }
+
+  // =========================================================================
+  // 動態按需載入擴充法規
+  // =========================================================================
+  async function ensureLawLoaded(pcode) {
+    if (state.lawsByPcode.has(pcode)) return state.lawsByPcode.get(pcode);
+    showToast('正在下載冷門法規以供離線使用...');
+    const law = await fetchJson(`./data/extra_laws/${pcode}.json`, false);
+    await TwLawDB.putExtraLaw(law);
+    state.extraLawsMap.set(pcode, law);
+    state.lawsByPcode.set(pcode, law);
+    updateVersionUI();
+    showToast(`已下載「${law.name}」並存入本機離線庫`);
+    return law;
+  }
+
+  async function openLawInTab(pcode, articleNo = null, highlightQuery = '', newTab = false) {
+    try {
+      const law = await ensureLawLoaded(pcode);
+      const shortTitle = law.name.replace(/^中華民國/, '') + (articleNo ? ' ' + articleNo.replace(/^第\s*/, '§').replace(/\s*條$/, '') : '');
+      if (newTab) {
+        openNewTab('laws', {
+          mode: 'law',
+          pcode: law.pcode,
+          title: shortTitle,
+          activeArticleNo: articleNo,
+          highlightQuery
+        });
+      } else {
+        const tab = getActiveTab();
+        if (!tab || tab.kind !== 'laws') {
+          openNewTab('laws', {
+            mode: 'law',
+            pcode: law.pcode,
+            title: shortTitle,
+            activeArticleNo: articleNo,
+            highlightQuery
+          }, true);
+        } else {
+          tab.mode = 'law';
+          tab.pcode = law.pcode;
+          tab.title = shortTitle;
+          tab.activeArticleNo = articleNo;
+          tab.highlightQuery = highlightQuery;
+          tab.scrollTop = 0;
+          state.section = 'laws';
+          state.lastTabByKind.laws = tab.id;
+          updateBottomTabBarUI();
+          persistTabs();
+          renderWorkspaceTabsStrip();
+          renderWorkspaceView(articleNo);
+        }
+      }
+    } catch (err) {
+      showToast('下載法規失敗，請檢查網路連線');
+    }
+  }
+
+  function openInterpInTab(interpId, highlightQuery = '', newTab = false) {
+    const item = state.interpsById.get(interpId);
+    if (!item) {
+      showToast(`找不到「${interpId}」`);
+      return;
+    }
+    const shortTitle = item.case_no.replace('年憲判字第', '憲判').replace('號', '');
+    if (newTab) {
+      openNewTab('interps', {
+        mode: 'detail',
+        interpId: item.id,
+        title: shortTitle,
+        highlightQuery
+      });
+    } else {
+      const tab = getActiveTab();
+      if (!tab || tab.kind !== 'interps') {
+        openNewTab('interps', {
+          mode: 'detail',
+          interpId: item.id,
+          title: shortTitle,
+          highlightQuery
+        }, true);
+      } else {
+        tab.mode = 'detail';
+        tab.interpId = item.id;
+        tab.title = shortTitle;
+        tab.highlightQuery = highlightQuery;
+        tab.scrollTop = 0;
+        state.section = 'interps';
+        state.lastTabByKind.interps = tab.id;
+        updateBottomTabBarUI();
+        persistTabs();
+        renderWorkspaceTabsStrip();
+        renderWorkspaceView();
+      }
+    }
+  }
+
+  // =========================================================================
+  // 視圖渲染：法規首頁、閱讀器（固定章節表頭 + 右側數字編章節軌道）
+  // =========================================================================
+  function clearReaderChrome() {
+    state.chapterAnchors = [];
+    state.railMilestones = [];
+    dom.stickyChapterBar.classList.add('hidden');
+    dom.chapterRail.classList.add('hidden');
+    dom.chapterRailBubble.classList.add('hidden');
+    dom.viewWorkspace.classList.remove('has-rail');
+  }
+
+  function renderWorkspaceView(flashArticleNo = null) {
+    const tab = getActiveTab();
+    if (!tab) return;
+
+    applyActiveLawColorToViewport();
+    updateSearchBarScope();
+
+    if (tab.kind === 'laws') {
+      if (tab.mode === 'law' && tab.pcode) {
+        renderLawReader(tab, flashArticleNo);
+      } else {
+        clearReaderChrome();
+        renderLawHome(tab);
+      }
+    } else {
+      clearReaderChrome();
+      if (tab.mode === 'detail' && tab.interpId) {
+        renderInterpDetail(tab);
+      } else {
+        renderInterpList(tab);
+      }
+    }
+  }
+
+  function renderLawHome(tab) {
+    const pinnedPcodes = getPinnedPcodes();
+    const pinnedSet = new Set(pinnedPcodes);
+    const pinnedLaws = pinnedPcodes.map((p) => state.lawsByPcode.get(p)).filter(Boolean);
+    const otherDownloaded = Array.from(state.extraLawsMap.values()).filter((l) => !pinnedSet.has(l.pcode));
+
+    const renderCards = (list) =>
+      list
+        .map((l) => {
+          const artCount = (l.articles || []).filter((a) => a.type === 'A').length;
+          const colorId = getLawColor(l.pcode);
+          return `
+            <button class="law-card" data-law-color="${colorId}" type="button" data-open-pcode="${l.pcode}">
+              <span class="law-card-title">${TwLawParser.escapeHtml(l.name)}</span>
+              <span class="law-card-meta">${artCount} 條 · ${TwLawParser.escapeHtml(l.modified_date || '')}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+    dom.viewWorkspace.innerHTML = `
+      <div class="section-heading-row">
+        <span class="section-heading">置頂法典（已離線就緒 · ${pinnedLaws.length} 部）</span>
+        <button id="btn-open-pin-modal" class="chip-btn" type="button">📌 自訂置頂 / 顏色</button>
+      </div>
+      <div class="law-grid">${renderCards(pinnedLaws)}</div>
+      ${
+        otherDownloaded.length
+          ? `<div class="section-heading">其他已下載法規（${otherDownloaded.length} 部）</div>
+             <div class="law-grid">${renderCards(otherDownloaded)}</div>`
+          : `<div class="section-heading">提示</div>
+             <div class="interp-block">
+               <div class="article-body" style="font-size:14px;">需要冷門法規時，可於下方「擴充法規庫」按需下載；亦可在底部搜尋框直接輸入「民 184」、「刑訴 154」、「釋 748」、「憲判 111年8號」立即跳轉！</div>
+             </div>`
+      }
+    `;
+    requestAnimationFrame(() => {
+      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+    });
+  }
+
+  function shortArtTag(articleNo) {
+    const m = (articleNo || '').match(/(\d+(?:-\d+)?)/);
+    return m ? `§${m[1]}` : '';
+  }
+
+  function mainArtNum(articleNo) {
+    const m = (articleNo || '').match(/(\d+)/);
+    return m ? m[1] : '';
+  }
+
+  function buildChapterHierarchyAndRail(law) {
+    const articles = law.articles || [];
+    const rawChapters = [];
+    let currentBian = '';
+    let currentZhang = '';
+    let currentJie = '';
+
+    // 先計算每個條文項目後接的第一條與下一章節前的最後一條，用來計算各章節的 §起始 - §結束
+    articles.forEach((item, idx) => {
+      if (item.type !== 'C') return;
+      const text = (item.content || '').trim();
+      let level = 'jie';
+      if (/^第\s*[一二三四五六七八九十百0-9]+\s*編/.test(text)) {
+        level = 'bian';
+        currentBian = text;
+        currentZhang = '';
+        currentJie = '';
+      } else if (/^第\s*[一二三四五六七八九十百0-9]+\s*章/.test(text)) {
+        level = 'zhang';
+        currentZhang = text;
+        currentJie = '';
+      } else {
+        level = 'jie';
+        currentJie = text;
+      }
+
+      // 往後找本層級結束前涵蓋的條號範圍
+      let firstArt = null;
+      let lastArt = null;
+      for (let j = idx + 1; j < articles.length; j++) {
+        const sub = articles[j];
+        if (sub.type === 'C') {
+          const subText = (sub.content || '').trim();
+          const subIsBian = /^第\s*[一二三四五六七八九十百0-9]+\s*編/.test(subText);
+          const subIsZhang = /^第\s*[一二三四五六七八九十百0-9]+\s*章/.test(subText);
+          if (level === 'bian' && subIsBian) break;
+          if (level === 'zhang' && (subIsBian || subIsZhang)) break;
+          if (level === 'jie') break;
+          continue;
+        }
+        if (sub.type === 'A') {
+          if (!firstArt) firstArt = sub.no;
+          lastArt = sub.no;
+        }
+      }
+
+      const rangeText = firstArt
+        ? firstArt === lastArt
+          ? shortArtTag(firstArt)
+          : `${shortArtTag(firstArt)} - ${shortArtTag(lastArt)}`
+        : '';
+
+      // 顯示精簡標題（如「第八章 典權」或「第一編 總則 › 第一章 法例」）
+      const crumb = level === 'jie' && currentZhang ? `${currentZhang} · ${text}` : text;
+      rawChapters.push({
+        domId: `chap_${idx}`,
+        text,
+        crumb,
+        rangeText,
+        firstArt,
+        level
+      });
+    });
+
+    state.chapterAnchors = rawChapters;
+
+    // 依照附圖右側樣式：以法條條號呈現，不顯示所有條號，優先依「編 / 章 / 節」起始條號分類
+    const onlyArts = articles.filter((a) => a.type === 'A');
+    if (onlyArts.length < 2) {
+      dom.chapterRail.classList.add('hidden');
+      dom.viewWorkspace.classList.remove('has-rail');
+      state.railMilestones = [];
+      return;
+    }
+
+    const artPosByNo = new Map();
+    onlyArts.forEach((a, i) => artPosByNo.set(a.no, i));
+
+    const maxDisplay = 24;
+    let milestones = [];
+
+    if (rawChapters.length > 0) {
+      // 蒐集各編章節的起始條號，依層級優先權（編3 > 章2 > 節1）
+      const candidatesMap = new Map();
+      const registerCandidate = (artNo, label, prio) => {
+        if (!artNo || !artPosByNo.has(artNo)) return;
+        const pos = artPosByNo.get(artNo);
+        const prev = candidatesMap.get(pos);
+        if (!prev || prio > prev.prio) {
+          candidatesMap.set(pos, { pos, artNo, num: mainArtNum(artNo), label, prio });
+        }
+      };
+
+      registerCandidate(onlyArts[0].no, rawChapters[0].text || onlyArts[0].no, 99);
+      rawChapters.forEach((c) => {
+        const prio = c.level === 'bian' ? 3 : c.level === 'zhang' ? 2 : 1;
+        registerCandidate(c.firstArt, c.text, prio);
+      });
+      const lastArt = onlyArts[onlyArts.length - 1];
+      registerCandidate(lastArt.no, lastArt.no, 99);
+
+      let sorted = Array.from(candidatesMap.values()).sort((a, b) => a.pos - b.pos);
+
+      // 若章節數量過多（例如民法 139 個編章節），先依高層級篩選並維持適當條文間距至多 ~24 個條號
+      if (sorted.length > maxDisplay) {
+        const minGap = Math.max(1, Math.floor(onlyArts.length / maxDisplay));
+        const picked = [];
+        // 先挑選 編 / 章 與首尾
+        for (const item of sorted) {
+          if (item.prio >= 2) {
+            if (!picked.length || item.pos - picked[picked.length - 1].pos >= Math.floor(minGap * 0.55) || item.prio === 99) {
+              picked.push(item);
+            }
+          }
+        }
+        // 若仍超過 maxDisplay，等距稀疏抽樣（保留首尾）
+        if (picked.length > maxDisplay) {
+          const thinned = [];
+          for (let i = 0; i < maxDisplay; i++) {
+            const idx = Math.round((i * (picked.length - 1)) / (maxDisplay - 1));
+            thinned.push(picked[idx]);
+          }
+          sorted = thinned;
+        } else if (picked.length < 10 && sorted.length > picked.length) {
+          // 若編章太少而節較多，適度補入節起始條號
+          const filled = [];
+          for (const item of sorted) {
+            if (!filled.length || item.pos - filled[filled.length - 1].pos >= minGap || item.prio === 99) {
+              filled.push(item);
+            }
+          }
+          sorted = filled.slice(0, maxDisplay);
+        } else {
+          sorted = picked;
+        }
+      }
+
+      const seenNums = new Set();
+      milestones = sorted
+        .filter((item) => {
+          if (!item.num || seenNums.has(item.num)) return false;
+          seenNums.add(item.num);
+          return true;
+        })
+        .map((item) => ({
+          num: item.num,
+          label: `${shortArtTag(item.artNo)} · ${item.label}`,
+          articleNo: item.artNo
+        }));
+    } else {
+      // 無章節之短法規（如國家賠償法 17 條、憲法增修條文 12 條）：只呈現約 4-6 個代表條號，不顯示所有條號
+      const count = Math.min(6, Math.max(3, Math.ceil(onlyArts.length / 4)));
+      const seenNums = new Set();
+      for (let i = 0; i < count; i++) {
+        const aIdx = Math.round((i * (onlyArts.length - 1)) / (count - 1));
+        const art = onlyArts[aIdx];
+        const num = mainArtNum(art.no);
+        if (num && !seenNums.has(num)) {
+          seenNums.add(num);
+          milestones.push({
+            num,
+            label: art.no,
+            articleNo: art.no
+          });
+        }
+      }
+    }
+
+    state.railMilestones = milestones;
+    if (milestones.length >= 2) {
+      dom.chapterRail.innerHTML = milestones
+        .map(
+          (m, i) =>
+            `<div class="rail-num" data-rail-idx="${i}">${TwLawParser.escapeHtml(m.num)}</div>` +
+            (i < milestones.length - 1 ? '<div class="rail-dot">•</div>' : '')
+        )
+        .join('');
+      dom.chapterRail.classList.remove('hidden');
+      dom.viewWorkspace.classList.add('has-rail');
+    } else {
+      dom.chapterRail.classList.add('hidden');
+      dom.viewWorkspace.classList.remove('has-rail');
+    }
+  }
+
+  function updateStickyHeaderAndRailOnScroll() {
+    const tab = getActiveTab();
+    if (!tab || tab.kind !== 'laws' || tab.mode !== 'law' || (state.section !== 'laws' && state.section !== 'interps')) {
+      return;
+    }
+
+    const scrollTop = dom.viewWorkspace.scrollTop;
+    const chapEls = dom.viewWorkspace.querySelectorAll('.chapter-heading[data-crumb]');
+    if (chapEls.length > 0) {
+      let currentEl = chapEls[0];
+      for (const el of chapEls) {
+        if (el.offsetTop - 16 <= scrollTop) {
+          currentEl = el;
+        } else {
+          break;
+        }
+      }
+      const range = currentEl.dataset.range || '';
+      dom.stickyChapterBar.innerHTML =
+        `<span class="sticky-chap-name">${TwLawParser.escapeHtml(currentEl.dataset.crumb || '')}</span>` +
+        (range ? `<span class="sticky-chap-range">${TwLawParser.escapeHtml(range)}</span>` : '');
+      dom.stickyChapterBar.classList.remove('hidden');
+    } else {
+      dom.stickyChapterBar.classList.add('hidden');
+    }
+
+    // 同步右側條號數字進度條高亮
+    if (state.railMilestones.length >= 2) {
+      let activeIdx = 0;
+      for (let i = 0; i < state.railMilestones.length; i++) {
+        const m = state.railMilestones[i];
+        const el = m.articleNo
+          ? dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(m.articleNo)}"]`)
+          : null;
+        if (el && el.offsetTop - 28 <= scrollTop) {
+          activeIdx = i;
+        }
+      }
+      dom.chapterRail.querySelectorAll('.rail-num').forEach((node, i) => {
+        node.classList.toggle('active', i === activeIdx);
+      });
+    }
+  }
+
+  function applyAllHighlightsInContainer(container) {
+    container.querySelectorAll('.article-body[data-hl-key]').forEach((bodyEl) => {
+      const key = bodyEl.dataset.hlKey;
+      const list = state.highlightsByTarget.get(key);
+      if (list && list.length) {
+        TwLawParser.applyUserHighlightsToElement(bodyEl, list);
+      }
+    });
+  }
+
+  function renderLawReader(tab, flashArticleNo = null) {
+    const law = state.lawsByPcode.get(tab.pcode);
+    if (!law) {
+      tab.mode = 'home';
+      clearReaderChrome();
+      renderLawHome(tab);
+      return;
+    }
+
+    buildChapterHierarchyAndRail(law);
+    const hlQ = tab.highlightQuery || '';
+    const articles = law.articles || [];
+    const onlyArts = articles.filter((a) => a.type === 'A');
+    const artIndexByPos = new Map();
+    let artCounter = 0;
+    articles.forEach((item, idx) => {
+      if (item.type === 'A') {
+        artIndexByPos.set(idx, artCounter++);
+      }
+    });
+
+    const anchorMap = new Map(state.chapterAnchors.map((c) => [c.domId, c]));
+    const htmlParts = [];
+
+    if (law.foreword) {
+      htmlParts.push(`
+        <div class="interp-block">
+          <div class="interp-block-label">前言</div>
+          <div class="article-body">${TwLawParser.escapeHtml(law.foreword)}</div>
+        </div>
+      `);
+    }
+
+    articles.forEach((item, idx) => {
+      if (item.type === 'C') {
+        const anchor = anchorMap.get(`chap_${idx}`);
+        const crumb = anchor ? anchor.crumb : item.content;
+        const range = anchor ? anchor.rangeText : '';
+        htmlParts.push(
+          `<div id="chap_${idx}" class="chapter-heading" data-crumb="${TwLawParser.escapeHtml(crumb)}" data-range="${TwLawParser.escapeHtml(range)}">${TwLawParser.escapeHtml(item.content)}</div>`
+        );
+        return;
+      }
+
+      const no = item.no || '';
+      const content = item.content || '';
+      const aIdx = artIndexByPos.get(idx);
+      const prevArtNo = aIdx > 0 ? onlyArts[aIdx - 1].no : null;
+      const nextArtNo = aIdx < onlyArts.length - 1 ? onlyArts[aIdx + 1].no : null;
+
+      const bmId = `law:${law.pcode}:${no}`;
+      const bm = state.bookmarksMap.get(bmId);
+      const linkedHtml = TwLawParser.formatArticleParagraphsHtml(
+        content,
+        { pcode: law.pcode, lawName: law.name, prevArticleNo: prevArtNo, nextArticleNo: nextArtNo },
+        state.lawLookup,
+        hlQ
+      );
+
+      htmlParts.push(`
+        <article class="article-card" data-article-no="${TwLawParser.escapeHtml(no)}">
+          <div class="article-header">
+            <span class="article-no">${TwLawParser.escapeHtml(no)}</span>
+            <button class="bookmark-btn ${bm ? 'saved' : ''}" type="button"
+              data-bm-action="law"
+              data-pcode="${TwLawParser.escapeHtml(law.pcode)}"
+              data-article-no="${TwLawParser.escapeHtml(no)}">
+              ${bm ? '★ 已存書籤' : '☆ 書籤'}
+            </button>
+          </div>
+          <div class="article-body" data-hl-key="${TwLawParser.escapeHtml(bmId)}" data-hl-label="${TwLawParser.escapeHtml(law.name + ' ' + no)}">${linkedHtml}</div>
+          ${
+            bm && bm.note
+              ? `<div class="article-note-chip" data-edit-bm="${TwLawParser.escapeHtml(bmId)}">📝 ${TwLawParser.escapeHtml(bm.note)}</div>`
+              : ''
+          }
+        </article>
+      `);
+    });
+
+    dom.viewWorkspace.innerHTML = htmlParts.length
+      ? htmlParts.join('')
+      : '<div class="empty-state">本法典尚無條文內容</div>';
+
+    applyAllHighlightsInContainer(dom.viewWorkspace);
+
+    requestAnimationFrame(() => {
+      if (flashArticleNo) {
+        const targetEl = dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(flashArticleNo)}"]`);
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          targetEl.classList.add('flash');
+          setTimeout(() => targetEl.classList.remove('flash'), 1800);
+          setTimeout(updateStickyHeaderAndRailOnScroll, 150);
+          return;
+        } else {
+          showToast(`「${law.name}」找不到 ${flashArticleNo}`);
+        }
+      }
+      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+      updateStickyHeaderAndRailOnScroll();
+    });
+  }
+
+  // =========================================================================
+  // 右側數字進度／編章節條交互邏輯
+  // =========================================================================
+  function setupChapterRail() {
+    let bubbleTimer = null;
+    let dragging = false;
+
+    const jumpToRailClientY = (clientY) => {
+      const rect = dom.chapterRail.getBoundingClientRect();
+      if (rect.height <= 0 || !state.railMilestones.length) return;
+      const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+      const idx = Math.min(state.railMilestones.length - 1, Math.floor(ratio * state.railMilestones.length));
+      const item = state.railMilestones[idx];
+      if (!item) return;
+
+      const targetEl = item.domId
+        ? document.getElementById(item.domId)
+        : dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(item.articleNo)}"]`);
+
+      if (targetEl) {
+        dom.viewWorkspace.scrollTop = Math.max(0, targetEl.offsetTop - 8);
+        updateStickyHeaderAndRailOnScroll();
+      }
+
+      const nodes = dom.chapterRail.querySelectorAll('.rail-num');
+      nodes.forEach((n, i) => n.classList.toggle('active', i === idx));
+
+      dom.chapterRailBubble.textContent = item.label;
+      dom.chapterRailBubble.style.top = `${Math.min(rect.bottom - 38, Math.max(rect.top, clientY - 16)) - dom.viewWorkspace.getBoundingClientRect().top + 38}px`;
+      dom.chapterRailBubble.classList.remove('hidden');
+      clearTimeout(bubbleTimer);
+    };
+
+    const scheduleHideBubble = () => {
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => dom.chapterRailBubble.classList.add('hidden'), 650);
+    };
+
+    dom.chapterRail.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      dom.chapterRail.setPointerCapture?.(e.pointerId);
+      jumpToRailClientY(e.clientY);
+    });
+
+    dom.chapterRail.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      jumpToRailClientY(e.clientY);
+    });
+
+    const endRailDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      saveActiveTabScroll();
+      scheduleHideBubble();
+    };
+    dom.chapterRail.addEventListener('pointerup', endRailDrag);
+    dom.chapterRail.addEventListener('pointercancel', endRailDrag);
+
+    // 點擊固定表頭開啟「編章節目錄」快速跳轉視窗（強制 compact menu-mode 去除 pre-wrap 空白）
+    dom.stickyChapterBar.addEventListener('click', () => {
+      if (!state.chapterAnchors.length) return;
+      state.sheetStack = [];
+      dom.btnSheetBack.classList.add('hidden');
+      dom.sheetTitle.textContent = '編章節目錄';
+      dom.sheetFooter.classList.add('hidden');
+      dom.sheetBody.classList.add('menu-mode');
+      dom.sheetBody.innerHTML = state.chapterAnchors
+        .map(
+          (c) =>
+            `<div class="chapter-jump-item level-${c.level}" data-jump-chap-id="${TwLawParser.escapeHtml(c.domId)}">` +
+            `<span>${TwLawParser.escapeHtml(c.text)}</span>` +
+            (c.rangeText ? `<span class="chapter-jump-range">${TwLawParser.escapeHtml(c.rangeText)}</span>` : '') +
+            `</div>`
+        )
+        .join('');
+      showBottomSheet();
+    });
+  }
+
+  // =========================================================================
+  // 視圖渲染：釋字 / 憲判
+  // =========================================================================
+  function renderInterpList(tab) {
+    const typeFilter = tab.interpTypeFilter || 'all';
+    const q = (tab.interpFilterText || '').trim().toLowerCase();
+    const limit = tab.interpLimit || 40;
+
+    const ordered = [...state.interps].reverse();
+    const filtered = ordered.filter((item) => {
+      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+      if (!q) return true;
+      const hay = `${item.case_no} ${item.title} ${item.issue} ${item.holding}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    const visible = filtered.slice(0, limit);
+    const cardsHtml = visible
+      .map((item) => `
+        <div class="interp-card" data-open-interp="${TwLawParser.escapeHtml(item.id)}">
+          <div class="interp-card-top">
+            <span class="interp-case-no">${TwLawParser.highlightText(TwLawParser.escapeHtml(item.case_no), q)}</span>
+            <span class="interp-date">${TwLawParser.escapeHtml(item.date || '')}</span>
+          </div>
+          ${item.title ? `<div class="interp-title">${TwLawParser.highlightText(TwLawParser.escapeHtml(item.title), q)}</div>` : ''}
+          <div class="interp-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(item.issue || item.holding || ''), q)}</div>
+        </div>
+      `)
+      .join('');
+
+    dom.viewWorkspace.innerHTML = `
+      <div class="reader-toolbar">
+        <div class="reader-title-row">
+          <h2 class="reader-title">大法官解釋與憲法法庭判決</h2>
+          <span class="badge gold">${filtered.length} 筆</span>
+        </div>
+        <div class="filter-chips">
+          <button class="chip-btn ${typeFilter === 'all' ? 'active' : ''}" data-interp-type="all" type="button">全部 (${state.interps.length})</button>
+          <button class="chip-btn ${typeFilter === '憲判字' ? 'active' : ''}" data-interp-type="憲判字" type="button">憲判字</button>
+          <button class="chip-btn ${typeFilter === '釋字' ? 'active' : ''}" data-interp-type="釋字" type="button">釋字</button>
+        </div>
+        <input id="interp-inline-filter" class="inline-filter-input" type="search"
+          value="${TwLawParser.escapeHtml(tab.interpFilterText || '')}"
+          placeholder="篩選字號、案名、爭點或關鍵字..." />
+      </div>
+      ${cardsHtml || '<div class="empty-state">查無符合條件的釋字或憲判字</div>'}
+      ${
+        filtered.length > limit
+          ? `<button id="btn-interp-more" class="load-more-btn" type="button">顯示更多（尚有 ${filtered.length - limit} 筆）</button>`
+          : ''
+      }
+    `;
+
+    const input = document.getElementById('interp-inline-filter');
+    if (input) {
+      input.addEventListener('input', (e) => {
+        tab.interpFilterText = e.target.value;
+        tab.interpLimit = 40;
+        tab.scrollTop = 0;
+        persistTabs();
+        renderInterpList(tab);
+        const refocus = document.getElementById('interp-inline-filter');
+        if (refocus) {
+          refocus.focus();
+          refocus.setSelectionRange(refocus.value.length, refocus.value.length);
+        }
+      });
+    }
+
+    const moreBtn = document.getElementById('btn-interp-more');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        tab.interpLimit = (tab.interpLimit || 40) + 60;
+        persistTabs();
+        renderInterpList(tab);
+      });
+    }
+
+    requestAnimationFrame(() => {
+      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+    });
+  }
+
+  function renderInterpDetail(tab) {
+    const item = state.interpsById.get(tab.interpId);
+    if (!item) {
+      tab.mode = 'list';
+      renderInterpList(tab);
+      return;
+    }
+
+    const bmId = `interp:${item.id}`;
+    const bm = state.bookmarksMap.get(bmId);
+    const hlQ = tab.highlightQuery || '';
+    const linkify = (txt) => TwLawParser.linkifyAndHighlight(txt, {}, state.lawLookup, hlQ);
+
+    dom.viewWorkspace.innerHTML = `
+      <div class="reader-toolbar">
+        <div class="reader-title-row">
+          <h2 class="reader-title">${TwLawParser.escapeHtml(item.case_no)}</h2>
+          <button class="bookmark-btn ${bm ? 'saved' : ''}" type="button"
+            data-bm-action="interp"
+            data-interp-id="${TwLawParser.escapeHtml(item.id)}">
+            ${bm ? '★ 已存書籤' : '☆ 書籤'}
+          </button>
+        </div>
+        <div class="reader-subcontrols" style="justify-content:space-between;">
+          <span class="badge gold">${TwLawParser.escapeHtml(item.type)}</span>
+          <span class="interp-date">公布/判決日期：${TwLawParser.escapeHtml(item.date || '-')}</span>
+        </div>
+      </div>
+
+      ${
+        item.title
+          ? `<div class="interp-block"><div class="interp-block-label">案名</div><div class="article-body" style="font-weight:700;">${TwLawParser.highlightText(TwLawParser.escapeHtml(item.title), hlQ)}</div></div>`
+          : ''
+      }
+      ${
+        bm && bm.note
+          ? `<div class="article-note-chip" style="margin-bottom:12px;" data-edit-bm="${TwLawParser.escapeHtml(bmId)}">📝 ${TwLawParser.escapeHtml(bm.note)}</div>`
+          : ''
+      }
+      <div class="interp-block">
+        <div class="interp-block-label">${item.type === '釋字' ? '解釋爭點' : '案由 / 爭點'}</div>
+        <div class="article-body" data-hl-key="interp:${TwLawParser.escapeHtml(item.id)}:issue" data-hl-label="${TwLawParser.escapeHtml(item.case_no + ' 爭點')}">${linkify(item.issue || '（無紀錄）')}</div>
+      </div>
+      <div class="interp-block">
+        <div class="interp-block-label">${item.type === '釋字' ? '解釋文' : '主文'}</div>
+        <div class="article-body" data-hl-key="interp:${TwLawParser.escapeHtml(item.id)}:holding" data-hl-label="${TwLawParser.escapeHtml(item.case_no + ' 主文')}">${linkify(item.holding || '（無紀錄）')}</div>
+      </div>
+      <div class="interp-block">
+        <div class="interp-block-label">理由書摘要</div>
+        <div class="article-body" data-hl-key="interp:${TwLawParser.escapeHtml(item.id)}:reason" data-hl-label="${TwLawParser.escapeHtml(item.case_no + ' 理由')}">${linkify(item.reasoning_summary || '（本號早期解釋未附理由書）')}</div>
+      </div>
+    `;
+
+    applyAllHighlightsInContainer(dom.viewWorkspace);
+
+    requestAnimationFrame(() => {
+      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+    });
+  }
+
+  // =========================================================================
+  // 劃重點（文字選取高亮與點擊移除）
+  // =========================================================================
+  function hideHighlightPopover() {
+    dom.highlightPopover.classList.add('hidden');
+    state.pendingSelection = null;
+    state.pendingRemoveHlId = null;
+  }
+
+  function positionPopoverAtRect(rect) {
+    const top = Math.max(60, rect.top - 48);
+    const left = Math.min(window.innerWidth - 70, Math.max(70, rect.left + rect.width / 2));
+    dom.highlightPopover.style.top = `${top}px`;
+    dom.highlightPopover.style.left = `${left}px`;
+    dom.highlightPopover.classList.remove('hidden');
+  }
+
+  function checkTextSelectionForHighlight() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) {
+      if (!state.pendingRemoveHlId) {
+        dom.highlightPopover.classList.add('hidden');
+        state.pendingSelection = null;
+      }
+      return;
+    }
+
+    const range = sel.getRangeAt(0);
+    const startEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    const endEl = range.endContainer.nodeType === 3 ? range.endContainer.parentElement : range.endContainer;
+    const bodyStart = startEl?.closest?.('.article-body[data-hl-key]');
+    const bodyEnd = endEl?.closest?.('.article-body[data-hl-key]');
+    if (!bodyStart || bodyStart !== bodyEnd) return;
+
+    const offsets = TwLawParser.getSelectionOffsetsInElement(bodyStart, range);
+    if (!offsets.text.trim() || offsets.end <= offsets.start) return;
+
+    state.pendingSelection = {
+      targetKey: bodyStart.dataset.hlKey,
+      label: bodyStart.dataset.hlLabel || bodyStart.dataset.hlKey,
+      start: offsets.start,
+      end: offsets.end,
+      text: offsets.text
+    };
+    state.pendingRemoveHlId = null;
+    dom.btnHlAdd.classList.remove('hidden');
+    dom.btnHlRemove.classList.add('hidden');
+
+    const rect = range.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      positionPopoverAtRect(rect);
+    }
+  }
+
+  function setupHighlighter() {
+    let selTimer = null;
+    const scheduleCheck = () => {
+      clearTimeout(selTimer);
+      selTimer = setTimeout(checkTextSelectionForHighlight, 120);
+    };
+
+    document.addEventListener('selectionchange', scheduleCheck);
+    dom.viewWorkspace.addEventListener('mouseup', scheduleCheck);
+    dom.viewWorkspace.addEventListener('touchend', scheduleCheck);
+
+    dom.btnHlAdd.addEventListener('click', async () => {
+      if (!state.pendingSelection) return;
+      const hl = {
+        id: 'hl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        ...state.pendingSelection,
+        createdAt: Date.now()
+      };
+      await TwLawDB.putHighlight(hl);
+      rebuildHighlightsIndex([...state.highlightsById.values(), hl]);
+      window.getSelection()?.removeAllRanges();
+      hideHighlightPopover();
+      renderCurrentView();
+      showToast('已劃上重點標記');
+    });
+
+    dom.btnHlRemove.addEventListener('click', async () => {
+      if (!state.pendingRemoveHlId) return;
+      await TwLawDB.deleteHighlight(state.pendingRemoveHlId);
+      state.highlightsById.delete(state.pendingRemoveHlId);
+      rebuildHighlightsIndex([...state.highlightsById.values()]);
+      hideHighlightPopover();
+      renderCurrentView();
+      showToast('已移除重點標記');
+    });
+  }
+
+  // =========================================================================
+  // 視圖渲染：我的書籤（含重點標記檢視） & 擴充法規庫
+  // =========================================================================
+  function renderBookmarksView() {
+    const allBookmarks = Array.from(state.bookmarksMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const allHighlights = Array.from(state.highlightsById.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const q = state.bookmarkSearch.trim().toLowerCase();
+
+    let rowsHtml = '';
+    if (state.bookmarkFilter === 'highlights') {
+      const filteredHl = allHighlights.filter((hl) => {
+        if (!q) return true;
+        return `${hl.label || ''} ${hl.text || ''}`.toLowerCase().includes(q);
+      });
+      rowsHtml = filteredHl
+        .map(
+          (hl) => `
+          <div class="article-card">
+            <div class="article-header">
+              <span class="article-no" style="cursor:pointer;" data-jump-hl="${TwLawParser.escapeHtml(hl.targetKey)}">${TwLawParser.escapeHtml(hl.label || hl.targetKey)}</span>
+              <button class="bookmark-btn" type="button" data-del-hl="${TwLawParser.escapeHtml(hl.id)}">移除重點</button>
+            </div>
+            <div class="article-body" style="font-size:14px; cursor:pointer;" data-jump-hl="${TwLawParser.escapeHtml(hl.targetKey)}">
+              <mark class="user-hl">${TwLawParser.escapeHtml(hl.text)}</mark>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+    } else {
+      const filtered = allBookmarks.filter((bm) => {
+        if (state.bookmarkFilter === 'law' && bm.kind !== 'law') return false;
+        if (state.bookmarkFilter === 'interp' && bm.kind !== 'interp') return false;
+        if (state.bookmarkFilter === 'notes' && !bm.note) return false;
+        if (!q) return true;
+        return `${bm.lawName || ''} ${bm.articleNo || ''} ${bm.caseNo || ''} ${bm.title || ''} ${bm.snippet || ''} ${bm.note || ''}`
+          .toLowerCase()
+          .includes(q);
+      });
+
+      rowsHtml = filtered
+        .map((bm) => {
+          const heading = bm.kind === 'law' ? `${bm.lawName} ${bm.articleNo}` : `${bm.caseNo}${bm.title ? '【' + bm.title + '】' : ''}`;
+          return `
+            <div class="article-card">
+              <div class="article-header">
+                <span class="article-no" style="cursor:pointer;" data-jump-bm="${TwLawParser.escapeHtml(bm.id)}">${TwLawParser.escapeHtml(heading)}</span>
+                <button class="bookmark-btn saved" type="button" data-edit-bm="${TwLawParser.escapeHtml(bm.id)}">編輯筆記</button>
+              </div>
+              <div class="article-body" style="font-size:14px; color:var(--text-secondary); cursor:pointer;" data-jump-bm="${TwLawParser.escapeHtml(bm.id)}">${TwLawParser.escapeHtml((bm.snippet || '').slice(0, 140))}${(bm.snippet || '').length > 140 ? '…' : ''}</div>
+              ${bm.note ? `<div class="article-note-chip" data-edit-bm="${TwLawParser.escapeHtml(bm.id)}">📝 ${TwLawParser.escapeHtml(bm.note)}</div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    dom.viewBookmarks.innerHTML = `
+      <div class="reader-toolbar">
+        <div class="reader-title-row">
+          <h2 class="reader-title">我的書籤與重點</h2>
+          <div style="display:flex; gap:6px;">
+            <button id="btn-export-bm" class="chip-btn" type="button">匯出備份</button>
+            <button id="btn-import-bm" class="chip-btn" type="button">匯入</button>
+            <input id="input-import-bm" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+        </div>
+        <div class="filter-chips">
+          <button class="chip-btn ${state.bookmarkFilter === 'all' ? 'active' : ''}" data-bm-filter="all" type="button">書籤 (${allBookmarks.length})</button>
+          <button class="chip-btn ${state.bookmarkFilter === 'highlights' ? 'active' : ''}" data-bm-filter="highlights" type="button">劃重點 (${allHighlights.length})</button>
+          <button class="chip-btn ${state.bookmarkFilter === 'law' ? 'active' : ''}" data-bm-filter="law" type="button">法條</button>
+          <button class="chip-btn ${state.bookmarkFilter === 'interp' ? 'active' : ''}" data-bm-filter="interp" type="button">釋字/憲判</button>
+          <button class="chip-btn ${state.bookmarkFilter === 'notes' ? 'active' : ''}" data-bm-filter="notes" type="button">有筆記</button>
+        </div>
+        <input id="bm-search-input" class="inline-filter-input" type="search"
+          value="${TwLawParser.escapeHtml(state.bookmarkSearch)}"
+          placeholder="搜尋書籤、重點或筆記內容..." />
+      </div>
+      ${rowsHtml || '<div class="empty-state">尚無資料。<br>閱讀條文時可點「☆ 書籤」，或選取文字點擊「🖍️ 劃重點」。</div>'}
+    `;
+
+    const searchInput = document.getElementById('bm-search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        state.bookmarkSearch = e.target.value;
+        renderBookmarksView();
+        const refocus = document.getElementById('bm-search-input');
+        if (refocus) {
+          refocus.focus();
+          refocus.setSelectionRange(refocus.value.length, refocus.value.length);
+        }
+      });
+    }
+
+    const exportBtn = document.getElementById('btn-export-bm');
+    if (exportBtn) {
+      exportBtn.addEventListener('click', () => {
+        const backup = { bookmarks: allBookmarks, highlights: allHighlights };
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `tw-law-notes-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+    }
+
+    const importBtn = document.getElementById('btn-import-bm');
+    const importInput = document.getElementById('input-import-bm');
+    if (importBtn && importInput) {
+      importBtn.addEventListener('click', () => importInput.click());
+      importInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          const bms = Array.isArray(parsed) ? parsed : parsed.bookmarks || [];
+          const hls = Array.isArray(parsed) ? [] : parsed.highlights || [];
+          for (const item of bms) {
+            if (item && item.id) {
+              await TwLawDB.putBookmark(item);
+              state.bookmarksMap.set(item.id, item);
+            }
+          }
+          for (const hl of hls) {
+            if (hl && hl.id) {
+              await TwLawDB.putHighlight(hl);
+            }
+          }
+          rebuildHighlightsIndex(await TwLawDB.getAllHighlights());
+          renderBookmarksView();
+          showToast(`成功匯入 ${bms.length} 筆書籤、${hls.length} 筆重點`);
+        } catch (err) {
+          showToast('匯入失敗：請確認 JSON 格式正確');
+        }
+      });
+    }
+  }
+
+  function renderExtraLawsView() {
+    const q = state.extraSearch.trim().toLowerCase();
+    const extraOnly = state.lawIndex.filter((item) => !item.is_core);
+    const filtered = extraOnly.filter((item) => {
+      if (state.extraHideAbandoned && item.abandoned) return false;
+      const isDl = state.extraLawsMap.has(item.pcode);
+      if (state.extraFilter === 'downloaded' && !isDl) return false;
+      if (state.extraFilter === 'undownloaded' && isDl) return false;
+      if (!q) return true;
+      return `${item.name} ${item.category} ${item.pcode}`.toLowerCase().includes(q);
+    });
+
+    const visible = filtered.slice(0, state.extraLimit);
+    const rowsHtml = visible
+      .map((item) => {
+        const isDl = state.extraLawsMap.has(item.pcode);
+        return `
+          <div class="list-row-card">
+            <div class="list-row-info">
+              <div class="list-row-title">
+                ${TwLawParser.highlightText(TwLawParser.escapeHtml(item.name), q)}
+                ${item.abandoned ? '<span class="badge muted">已廢止</span>' : ''}
+              </div>
+              <div class="list-row-sub">${TwLawParser.escapeHtml(item.category || '')} · ${item.article_count} 條 · ${TwLawParser.escapeHtml(item.modified_date || '')}</div>
+            </div>
+            ${
+              isDl
+                ? `<div style="display:flex; gap:6px; flex-shrink:0;">
+                     <button class="action-pill-btn downloaded" type="button" data-extra-open="${item.pcode}">離線閱讀</button>
+                     <button class="chip-btn" type="button" data-extra-remove="${item.pcode}" title="移除快取">✕</button>
+                   </div>`
+                : `<button class="action-pill-btn" type="button" data-extra-download="${item.pcode}">下載離線</button>`
+            }
+          </div>
+        `;
+      })
+      .join('');
+
+    dom.viewExtra.innerHTML = `
+      <div class="reader-toolbar">
+        <div class="reader-title-row">
+          <h2 class="reader-title">擴充法規庫（${extraOnly.length} 部）</h2>
+          <span class="badge">已下載 ${state.extraLawsMap.size} 部</span>
+        </div>
+        <div class="filter-chips">
+          <button class="chip-btn ${state.extraFilter === 'all' ? 'active' : ''}" data-extra-filter="all" type="button">全部</button>
+          <button class="chip-btn ${state.extraFilter === 'downloaded' ? 'active' : ''}" data-extra-filter="downloaded" type="button">已下載 (${state.extraLawsMap.size})</button>
+          <button class="chip-btn ${state.extraFilter === 'undownloaded' ? 'active' : ''}" data-extra-filter="undownloaded" type="button">未下載</button>
+          <button class="chip-btn ${state.extraHideAbandoned ? 'active' : ''}" id="btn-toggle-abandoned" type="button">${state.extraHideAbandoned ? '已隱藏廢止法' : '含已廢止法'}</button>
+        </div>
+        <input id="extra-search-input" class="inline-filter-input" type="search"
+          value="${TwLawParser.escapeHtml(state.extraSearch)}"
+          placeholder="搜尋冷門法規名稱或主管機關（如：勞動基準、消費者保護）..." />
+      </div>
+      ${rowsHtml || '<div class="empty-state">查無符合條件的法規</div>'}
+      ${
+        filtered.length > state.extraLimit
+          ? `<button id="btn-extra-more" class="load-more-btn" type="button">顯示更多（尚有 ${filtered.length - state.extraLimit} 部）</button>`
+          : ''
+      }
+    `;
+
+    const extraInput = document.getElementById('extra-search-input');
+    if (extraInput) {
+      extraInput.addEventListener('input', (e) => {
+        state.extraSearch = e.target.value;
+        state.extraLimit = 60;
+        renderExtraLawsView();
+        const refocus = document.getElementById('extra-search-input');
+        if (refocus) {
+          refocus.focus();
+          refocus.setSelectionRange(refocus.value.length, refocus.value.length);
+        }
+      });
+    }
+
+    const moreBtn = document.getElementById('btn-extra-more');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        state.extraLimit += 60;
+        renderExtraLawsView();
+      });
+    }
+  }
+
+  function renderCurrentView() {
+    renderWorkspaceTabsStrip();
+    if (state.section === 'laws' || state.section === 'interps') {
+      renderWorkspaceView();
+    } else if (state.section === 'bookmarks') {
+      renderBookmarksView();
+    } else if (state.section === 'extra') {
+      renderExtraLawsView();
+    }
+  }
+
+  function renderAll() {
+    updateBottomTabBarUI();
+    renderCurrentView();
+  }
+
+  // =========================================================================
+  // 極速檢索與精準跳轉（看特定法條時僅檢索該部法典，首頁維持檢索全部）
+  // =========================================================================
+  function getScopedLawForSearch() {
+    const tab = getActiveTab();
+    if (state.section === 'laws' && tab && tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) {
+      return state.lawsByPcode.get(tab.pcode) || null;
+    }
+    return null;
+  }
+
+  function runFullTextSearch(query) {
+    const q = query.trim();
+    if (!q) {
+      dom.searchDrawer.classList.add('hidden');
+      return;
+    }
+
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = [];
+    const scopedLaw = getScopedLawForSearch();
+
+    if (scopedLaw) {
+      // 僅檢索目前正在閱讀的該部法典
+      const directArtNo = TwLawParser.normalizeArticleNo(q.replace(/^第\s*|\s*條$/g, ''), '');
+      if (directArtNo) {
+        const matchedArt = (scopedLaw.articles || []).find((a) => a.type === 'A' && a.no === directArtNo);
+        if (matchedArt) {
+          hits.push({
+            kind: 'jump-law-art',
+            pcode: scopedLaw.pcode,
+            articleNo: matchedArt.no,
+            title: `⚡ 直達：${scopedLaw.name} ${matchedArt.no}`,
+            snippet: matchedArt.content.slice(0, 110)
+          });
+        }
+      }
+
+      for (const art of scopedLaw.articles || []) {
+        if (hits.length >= 60) break;
+        if (art.type !== 'A') continue;
+        const hay = `${art.no} ${art.content}`.toLowerCase();
+        if (terms.every((t) => hay.includes(t))) {
+          if (hits.some((h) => h.articleNo === art.no)) continue;
+          hits.push({
+            kind: 'law-art',
+            pcode: scopedLaw.pcode,
+            articleNo: art.no,
+            title: `${scopedLaw.name} ${art.no}`,
+            snippet: art.content.slice(0, 120)
+          });
+        }
+      }
+
+      dom.searchSummary.textContent = `「${scopedLaw.name}」內找到 ${hits.length} 筆`;
+      dom.searchList.innerHTML = hits.length
+        ? hits
+            .map(
+              (h) => `
+            <div class="search-hit-item"
+              data-hit-kind="${h.kind}"
+              data-pcode="${TwLawParser.escapeHtml(h.pcode || '')}"
+              data-article-no="${TwLawParser.escapeHtml(h.articleNo || '')}">
+              <div class="search-hit-title">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.title), q)}</div>
+              <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
+            </div>
+          `
+            )
+            .join('')
+        : `<div class="empty-state" style="padding:20px;">「${TwLawParser.escapeHtml(scopedLaw.name)}」中查無「${TwLawParser.escapeHtml(q)}」相關條文。</div>`;
+      dom.searchDrawer.classList.remove('hidden');
+      return;
+    }
+
+    const parsed = TwLawParser.parseQuickQuery(q, state.lawIndex, state.lawLookup);
+
+    if (parsed.type === 'law-article') {
+      hits.push({
+        kind: 'jump-law-art',
+        pcode: parsed.law.pcode,
+        articleNo: parsed.articleNo,
+        title: `⚡ 直達：${parsed.law.name} ${parsed.articleNo}`,
+        snippet: parsed.law.is_core || state.extraLawsMap.has(parsed.law.pcode) ? '點擊立即跳轉至該條文' : '冷門法規：點擊將自動下載並跳轉'
+      });
+    } else if (parsed.type === 'interp') {
+      const target = state.interpsById.get(parsed.interpId);
+      if (target) {
+        hits.push({
+          kind: 'jump-interp',
+          interpId: target.id,
+          title: `⚡ 直達：${target.case_no}${target.title ? '【' + target.title + '】' : ''}`,
+          snippet: (target.issue || target.holding || '').slice(0, 90)
+        });
+      }
+    }
+
+    for (const item of state.lawIndex) {
+      if (hits.length >= 60) break;
+      if (item.name.toLowerCase().includes(q.toLowerCase())) {
+        const downloaded = item.is_core || state.extraLawsMap.has(item.pcode);
+        hits.push({
+          kind: 'law-name',
+          pcode: item.pcode,
+          title: `📘 ${item.name}${item.abandoned ? '（已廢止）' : ''}`,
+          snippet: `${downloaded ? '已離線快取' : '按需下載'} · ${item.article_count} 條`
+        });
+      }
+    }
+
+    let lawArtHits = 0;
+    for (const law of state.lawsByPcode.values()) {
+      if (lawArtHits >= 35) break;
+      for (const art of law.articles || []) {
+        if (art.type !== 'A') continue;
+        const hay = `${law.name} ${art.no} ${art.content}`.toLowerCase();
+        if (terms.every((t) => hay.includes(t))) {
+          hits.push({
+            kind: 'law-art',
+            pcode: law.pcode,
+            articleNo: art.no,
+            title: `${law.name} ${art.no}`,
+            snippet: art.content.slice(0, 120)
+          });
+          lawArtHits++;
+          if (lawArtHits >= 35) break;
+        }
+      }
+    }
+
+    let interpHits = 0;
+    for (let i = state.interps.length - 1; i >= 0; i--) {
+      if (interpHits >= 25) break;
+      const it = state.interps[i];
+      const hay = `${it.case_no} ${it.title} ${it.issue} ${it.holding} ${it.reasoning_summary}`.toLowerCase();
+      if (terms.every((t) => hay.includes(t))) {
+        hits.push({
+          kind: 'interp',
+          interpId: it.id,
+          title: `${it.case_no}${it.title ? '【' + it.title + '】' : ''}`,
+          snippet: (it.issue || it.holding || '').slice(0, 120)
+        });
+        interpHits++;
+      }
+    }
+
+    dom.searchSummary.textContent = `「${q}」找到 ${hits.length} 筆結果`;
+    dom.searchList.innerHTML = hits.length
+      ? hits
+          .map(
+            (h) => `
+          <div class="search-hit-item"
+            data-hit-kind="${h.kind}"
+            data-pcode="${TwLawParser.escapeHtml(h.pcode || '')}"
+            data-article-no="${TwLawParser.escapeHtml(h.articleNo || '')}"
+            data-interp-id="${TwLawParser.escapeHtml(h.interpId || '')}">
+            <div class="search-hit-title">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.title), q)}</div>
+            <div class="search-hit-snippet">${TwLawParser.highlightText(TwLawParser.escapeHtml(h.snippet), q)}</div>
+          </div>
+        `
+          )
+          .join('')
+      : '<div class="empty-state" style="padding:20px;">找不到相關條文或釋字，可嘗試更換關鍵字或至「擴充法規庫」下載相關法規。</div>';
+
+    dom.searchDrawer.classList.remove('hidden');
+  }
+
+  async function executeQuickSubmit(rawQuery) {
+    const q = (rawQuery || '').trim();
+    if (!q) return;
+
+    const scopedLaw = getScopedLawForSearch();
+    if (scopedLaw) {
+      const directArtNo = TwLawParser.normalizeArticleNo(q.replace(/^第\s*|\s*條$/g, ''), '');
+      if (directArtNo) {
+        dom.searchDrawer.classList.add('hidden');
+        await openLawInTab(scopedLaw.pcode, directArtNo, '', false);
+        return;
+      }
+      runFullTextSearch(q);
+      return;
+    }
+
+    const parsed = TwLawParser.parseQuickQuery(q, state.lawIndex, state.lawLookup);
+    if (parsed.type === 'empty') return;
+
+    if (parsed.type === 'interp') {
+      dom.searchDrawer.classList.add('hidden');
+      openInterpInTab(parsed.interpId, '', false);
+      return;
+    }
+    if (parsed.type === 'law-article') {
+      dom.searchDrawer.classList.add('hidden');
+      await openLawInTab(parsed.law.pcode, parsed.articleNo, '', false);
+      return;
+    }
+    if (parsed.type === 'law') {
+      dom.searchDrawer.classList.add('hidden');
+      await openLawInTab(parsed.law.pcode, null, '', false);
+      return;
+    }
+    runFullTextSearch(q);
+  }
+
+  // =========================================================================
+  // 閱讀輔助：Bottom Sheet（支援往下滑關閉 + 歷史返回 + 編章節快速跳轉）
+  // =========================================================================
+  function renderSheetEntry(entry) {
+    dom.sheetBody.classList.remove('menu-mode');
+    dom.sheetFooter.classList.remove('hidden');
+    dom.btnSheetBack.classList.toggle('hidden', state.sheetStack.length <= 1);
+    if (entry.kind === 'law') {
+      dom.sheetTitle.textContent = `${entry.lawName} ${entry.articleNo}`;
+      const bmId = `law:${entry.pcode}:${entry.articleNo}`;
+      const isSaved = state.bookmarksMap.has(bmId);
+      dom.btnSheetBookmark.textContent = isSaved ? '★ 已存書籤' : '☆ 加入書籤';
+      dom.sheetBody.innerHTML = TwLawParser.formatArticleParagraphsHtml(
+        entry.content,
+        {
+          pcode: entry.pcode,
+          lawName: entry.lawName,
+          prevArticleNo: entry.prevArticleNo,
+          nextArticleNo: entry.nextArticleNo
+        },
+        state.lawLookup,
+        ''
+      );
+    } else {
+      dom.sheetTitle.textContent = `${entry.item.case_no}${entry.item.title ? '【' + entry.item.title + '】' : ''}`;
+      const bmId = `interp:${entry.item.id}`;
+      const isSaved = state.bookmarksMap.has(bmId);
+      dom.btnSheetBookmark.textContent = isSaved ? '★ 已存書籤' : '☆ 加入書籤';
+      const bodyText =
+        `【日期】${entry.item.date || '-'}\n\n` +
+        `【${entry.item.type === '釋字' ? '爭點' : '案由'}】\n${entry.item.issue || '（無）'}\n\n` +
+        `【${entry.item.type === '釋字' ? '解釋文' : '主文'}】\n${entry.item.holding || '（無）'}`;
+      dom.sheetBody.innerHTML = TwLawParser.linkifyAndHighlight(bodyText, {}, state.lawLookup, '');
+    }
+    dom.sheetBody.scrollTop = 0;
+  }
+
+  function showBottomSheet() {
+    dom.sheetOverlay.classList.remove('hidden');
+    dom.sheetOverlay.setAttribute('aria-hidden', 'false');
+    dom.bottomSheet.style.transform = '';
+    requestAnimationFrame(() => dom.sheetOverlay.classList.add('open'));
+  }
+
+  function closeBottomSheet() {
+    dom.sheetOverlay.classList.remove('open');
+    dom.sheetOverlay.setAttribute('aria-hidden', 'true');
+    setTimeout(() => {
+      if (!dom.sheetOverlay.classList.contains('open')) {
+        dom.sheetOverlay.classList.add('hidden');
+        dom.sheetBody.classList.remove('menu-mode');
+        dom.bottomSheet.style.transform = '';
+        state.sheetStack = [];
+      }
+    }, 240);
+  }
+
+  // =========================================================================
+  // 自訂置頂法典與法規色彩彈窗
+  // =========================================================================
+  function renderColorSwatchesHtml(pcode) {
+    const current = getLawColor(pcode);
+    return LAW_COLOR_PRESETS.map(
+      (c) =>
+        `<button class="color-dot ${current === c.id ? 'active' : ''}" type="button" style="background:${c.hex};" data-set-color="${c.id}" data-color-pcode="${TwLawParser.escapeHtml(pcode)}" title="${c.label}" aria-label="${c.label}"></button>`
+    ).join('');
+  }
+
+  function renderPinModal() {
+    const pinned = getPinnedPcodes();
+    const pinnedSet = new Set(pinned);
+    const q = state.pinSearch.trim().toLowerCase();
+
+    let html = '';
+    if (!q) {
+      html += pinned
+        .map((pcode, idx) => {
+          const meta = state.lawIndexMap.get(pcode) || state.lawsByPcode.get(pcode);
+          if (!meta) return '';
+          return `
+            <div class="pin-row">
+              <div class="pin-row-top">
+                <span class="pin-row-name">${idx + 1}. ${TwLawParser.escapeHtml(meta.name)}</span>
+                <div class="pin-row-actions">
+                  <button class="pin-mini-btn" type="button" data-pin-up="${pcode}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                  <button class="pin-mini-btn" type="button" data-pin-down="${pcode}" ${idx === pinned.length - 1 ? 'disabled' : ''}>↓</button>
+                  <button class="pin-mini-btn" type="button" data-pin-remove="${pcode}">移除</button>
+                </div>
+              </div>
+              <div class="color-swatches">${renderColorSwatchesHtml(pcode)}</div>
+            </div>
+          `;
+        })
+        .join('');
+    } else {
+      const matches = state.lawIndex
+        .filter((item) => item.name.toLowerCase().includes(q) || item.pcode.toLowerCase().includes(q))
+        .slice(0, 40);
+      html += matches
+        .map((item) => {
+          const isPinned = pinnedSet.has(item.pcode);
+          return `
+            <div class="pin-row">
+              <div class="pin-row-top">
+                <span class="pin-row-name">${TwLawParser.escapeHtml(item.name)}${item.abandoned ? '（已廢止）' : ''}</span>
+                <div class="pin-row-actions">
+                  ${
+                    isPinned
+                      ? `<button class="pin-mini-btn" type="button" data-pin-remove="${item.pcode}">已置頂 ✕</button>`
+                      : `<button class="action-pill-btn" style="padding:4px 10px; font-size:12px;" type="button" data-pin-add="${item.pcode}">+ 置頂</button>`
+                  }
+                </div>
+              </div>
+              <div class="color-swatches">${renderColorSwatchesHtml(item.pcode)}</div>
+            </div>
+          `;
+        })
+        .join('');
+      if (!matches.length) {
+        html = '<div class="empty-state" style="padding:20px;">查無符合的法規</div>';
+      }
+    }
+    dom.pinModalList.innerHTML = html;
+  }
+
+  function openPinModal() {
+    state.pinSearch = '';
+    dom.pinSearchInput.value = '';
+    renderPinModal();
+    dom.pinOverlay.classList.remove('hidden');
+    dom.pinOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closePinModal() {
+    dom.pinOverlay.classList.add('hidden');
+    dom.pinOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  async function openLawRefInSheet(pcode, lawName, articleNo) {
+    try {
+      const law = await ensureLawLoaded(pcode);
+      const arts = (law.articles || []).filter((a) => a.type === 'A');
+      const idx = arts.findIndex((a) => a.no === articleNo);
+      if (idx === -1) {
+        showToast(`「${law.name}」找不到 ${articleNo}`);
+        return;
+      }
+      const art = arts[idx];
+      const entry = {
+        kind: 'law',
+        pcode: law.pcode,
+        lawName: law.name,
+        articleNo: art.no,
+        content: art.content,
+        prevArticleNo: idx > 0 ? arts[idx - 1].no : null,
+        nextArticleNo: idx < arts.length - 1 ? arts[idx + 1].no : null
+      };
+      state.sheetStack.push(entry);
+      renderSheetEntry(entry);
+      showBottomSheet();
+    } catch (err) {
+      showToast('無法載入引用條文（請確認網路連線）');
+    }
+  }
+
+  function openInterpRefInSheet(interpId) {
+    const item = state.interpsById.get(interpId);
+    if (!item) {
+      showToast(`找不到 ${interpId}`);
+      return;
+    }
+    const entry = { kind: 'interp', item };
+    state.sheetStack.push(entry);
+    renderSheetEntry(entry);
+    showBottomSheet();
+  }
+
+  function setupSheetSwipeDismiss() {
+    let startY = 0;
+    let currentDelta = 0;
+    let dragging = false;
+
+    const onStart = (y, fromHandle) => {
+      if (!fromHandle && dom.sheetBody.scrollTop > 0) return;
+      startY = y;
+      currentDelta = 0;
+      dragging = true;
+      dom.bottomSheet.classList.add('dragging');
+    };
+
+    const onMove = (y, e) => {
+      if (!dragging) return;
+      const delta = y - startY;
+      if (delta > 0) {
+        currentDelta = delta;
+        dom.bottomSheet.style.transform = `translateY(${delta}px)`;
+        if (e && e.cancelable) e.preventDefault();
+      }
+    };
+
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      dom.bottomSheet.classList.remove('dragging');
+      if (currentDelta > 90) {
+        closeBottomSheet();
+      } else {
+        dom.bottomSheet.style.transform = '';
+      }
+    };
+
+    dom.sheetDragZone.addEventListener('touchstart', (e) => onStart(e.touches[0].clientY, true), { passive: true });
+    dom.sheetDragZone.addEventListener('touchmove', (e) => onMove(e.touches[0].clientY, e), { passive: false });
+    dom.sheetDragZone.addEventListener('touchend', onEnd);
+
+    dom.sheetBody.addEventListener('touchstart', (e) => onStart(e.touches[0].clientY, false), { passive: true });
+    dom.sheetBody.addEventListener('touchmove', (e) => onMove(e.touches[0].clientY, e), { passive: false });
+    dom.sheetBody.addEventListener('touchend', onEnd);
+  }
+
+  // =========================================================================
+  // 書籤與筆記操作
+  // =========================================================================
+  async function toggleOrCreateBookmark(kind, payload) {
+    const id = kind === 'law' ? `law:${payload.pcode}:${payload.articleNo}` : `interp:${payload.interpId}`;
+    const existing = state.bookmarksMap.get(id);
+    if (existing) {
+      openNoteModal(id);
+      return;
+    }
+
+    let bm;
+    if (kind === 'law') {
+      const law = state.lawsByPcode.get(payload.pcode);
+      const art = (law?.articles || []).find((a) => a.type === 'A' && a.no === payload.articleNo);
+      if (!law || !art) return;
+      bm = {
+        id,
+        kind: 'law',
+        pcode: law.pcode,
+        lawName: law.name,
+        articleNo: art.no,
+        snippet: art.content,
+        note: ''
+      };
+    } else {
+      const item = state.interpsById.get(payload.interpId);
+      if (!item) return;
+      bm = {
+        id,
+        kind: 'interp',
+        caseNo: item.case_no,
+        title: item.title,
+        snippet: item.holding || item.issue || '',
+        note: ''
+      };
+    }
+
+    await TwLawDB.putBookmark(bm);
+    state.bookmarksMap.set(id, bm);
+    showToast('已加入書籤（再次點擊可撰寫筆記）');
+    renderCurrentView();
+    if (state.sheetStack.length > 0) {
+      renderSheetEntry(state.sheetStack[state.sheetStack.length - 1]);
+    }
+  }
+
+  function openNoteModal(bmId) {
+    const bm = state.bookmarksMap.get(bmId);
+    if (!bm) return;
+    state.editingBookmarkId = bmId;
+    dom.noteModalTitle.textContent = bm.kind === 'law' ? `${bm.lawName} ${bm.articleNo}` : bm.caseNo;
+    dom.notePreview.textContent = bm.snippet || '';
+    dom.noteTextarea.value = bm.note || '';
+    dom.noteOverlay.classList.remove('hidden');
+    dom.noteOverlay.setAttribute('aria-hidden', 'false');
+    setTimeout(() => dom.noteTextarea.focus(), 60);
+  }
+
+  function closeNoteModal() {
+    dom.noteOverlay.classList.add('hidden');
+    dom.noteOverlay.setAttribute('aria-hidden', 'true');
+    state.editingBookmarkId = null;
+  }
+
+  // =========================================================================
+  // 事件綁定
+  // =========================================================================
+  function bindEvents() {
+    dom.tabItems.forEach((btn) => {
+      btn.addEventListener('click', () => switchSection(btn.dataset.section));
+    });
+
+    // 最左側「目錄」按鈕（返回首頁或釋字總覽）
+    dom.btnTabDirectory.addEventListener('click', () => {
+      const tab = getActiveTab();
+      if (!tab) return;
+      hideHighlightPopover();
+      if (tab.kind === 'laws') {
+        tab.mode = 'home';
+        tab.pcode = null;
+        tab.title = '首頁';
+        tab.scrollTop = 0;
+        clearReaderChrome();
+        applyActiveLawColorToViewport();
+        persistTabs();
+        renderWorkspaceTabsStrip();
+        renderLawHome(tab);
+      } else {
+        tab.mode = 'list';
+        tab.interpId = null;
+        tab.title = '釋字／憲判總覽';
+        tab.scrollTop = 0;
+        persistTabs();
+        renderWorkspaceTabsStrip();
+        renderInterpList(tab);
+      }
+    });
+
+    dom.workspaceTabsScroll.addEventListener('click', (e) => {
+      const closeBtn = e.target.closest('[data-close-tab]');
+      if (closeBtn) {
+        e.stopPropagation();
+        closeTab(closeBtn.dataset.closeTab);
+        return;
+      }
+      const tabEl = e.target.closest('[data-tab-id]');
+      if (tabEl) {
+        switchToTab(tabEl.dataset.tabId);
+      }
+    });
+
+    setupTabReordering();
+
+    dom.btnNewTab.addEventListener('click', () => {
+      const kind = state.section === 'interps' ? 'interps' : 'laws';
+      openNewTab(kind);
+    });
+
+    dom.viewWorkspace.addEventListener('click', async (e) => {
+      // 點擊既有「劃重點」標記（若同時不是正在拖曳選取文字），跳出移除工具
+      const userHl = e.target.closest('mark.user-hl');
+      const sel = window.getSelection();
+      if (userHl && (!sel || sel.isCollapsed)) {
+        const refInside = e.target.closest('.law-ref-link');
+        if (!refInside) {
+          e.stopPropagation();
+          state.pendingRemoveHlId = userHl.dataset.hlId;
+          state.pendingSelection = null;
+          dom.btnHlAdd.classList.add('hidden');
+          dom.btnHlRemove.classList.remove('hidden');
+          positionPopoverAtRect(userHl.getBoundingClientRect());
+          return;
+        }
+      }
+
+      const refLink = e.target.closest('.law-ref-link');
+      if (refLink) {
+        e.preventDefault();
+        hideHighlightPopover();
+        if (refLink.dataset.refType === 'interp') {
+          openInterpRefInSheet(refLink.dataset.interpId);
+        } else if (refLink.dataset.refType === 'law') {
+          await openLawRefInSheet(refLink.dataset.pcode, refLink.dataset.lawName, refLink.dataset.articleNo);
+        }
+        return;
+      }
+
+      const bmBtn = e.target.closest('[data-bm-action]');
+      if (bmBtn) {
+        await toggleOrCreateBookmark(bmBtn.dataset.bmAction, {
+          pcode: bmBtn.dataset.pcode,
+          articleNo: bmBtn.dataset.articleNo,
+          interpId: bmBtn.dataset.interpId
+        });
+        return;
+      }
+
+      const editNoteEl = e.target.closest('[data-edit-bm]');
+      if (editNoteEl) {
+        openNoteModal(editNoteEl.dataset.editBm);
+        return;
+      }
+
+      const lawCard = e.target.closest('[data-open-pcode]');
+      if (lawCard) {
+        await openLawInTab(lawCard.dataset.openPcode, null, '', false);
+        return;
+      }
+
+      if (e.target.closest('#btn-open-pin-modal')) {
+        openPinModal();
+        return;
+      }
+
+      const interpCard = e.target.closest('[data-open-interp]');
+      if (interpCard) {
+        openInterpInTab(interpCard.dataset.openInterp, '', false);
+        return;
+      }
+
+      const typeChip = e.target.closest('[data-interp-type]');
+      if (typeChip) {
+        const tab = getActiveTab();
+        if (tab && tab.kind === 'interps') {
+          tab.interpTypeFilter = typeChip.dataset.interpType;
+          tab.interpLimit = 40;
+          tab.scrollTop = 0;
+          persistTabs();
+          renderInterpList(tab);
+        }
+      }
+    });
+
+    // 點擊其他空白處收起移除重點浮窗
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#highlight-popover') && !e.target.closest('mark.user-hl')) {
+        if (state.pendingRemoveHlId) hideHighlightPopover();
+      }
+    });
+
+    dom.viewBookmarks.addEventListener('click', async (e) => {
+      const filterBtn = e.target.closest('[data-bm-filter]');
+      if (filterBtn) {
+        state.bookmarkFilter = filterBtn.dataset.bmFilter;
+        renderBookmarksView();
+        return;
+      }
+      const delHlBtn = e.target.closest('[data-del-hl]');
+      if (delHlBtn) {
+        await TwLawDB.deleteHighlight(delHlBtn.dataset.delHl);
+        state.highlightsById.delete(delHlBtn.dataset.delHl);
+        rebuildHighlightsIndex([...state.highlightsById.values()]);
+        renderBookmarksView();
+        showToast('已移除重點標記');
+        return;
+      }
+      const jumpHlEl = e.target.closest('[data-jump-hl]');
+      if (jumpHlEl) {
+        const key = jumpHlEl.dataset.jumpHl;
+        if (key.startsWith('law:')) {
+          const [, pcode, ...artParts] = key.split(':');
+          await openLawInTab(pcode, artParts.join(':'), '', true);
+        } else if (key.startsWith('interp:')) {
+          const [, interpId] = key.split(':');
+          openInterpInTab(interpId, '', true);
+        }
+        return;
+      }
+      const editEl = e.target.closest('[data-edit-bm]');
+      if (editEl) {
+        openNoteModal(editEl.dataset.editBm);
+        return;
+      }
+      const jumpEl = e.target.closest('[data-jump-bm]');
+      if (jumpEl) {
+        const bm = state.bookmarksMap.get(jumpEl.dataset.jumpBm);
+        if (!bm) return;
+        if (bm.kind === 'law') {
+          await openLawInTab(bm.pcode, bm.articleNo, '', true);
+        } else {
+          openInterpInTab(bm.caseNo, '', true);
+        }
+      }
+    });
+
+    dom.viewExtra.addEventListener('click', async (e) => {
+      const filterBtn = e.target.closest('[data-extra-filter]');
+      if (filterBtn) {
+        state.extraFilter = filterBtn.dataset.extraFilter;
+        state.extraLimit = 60;
+        renderExtraLawsView();
+        return;
+      }
+      if (e.target.closest('#btn-toggle-abandoned')) {
+        state.extraHideAbandoned = !state.extraHideAbandoned;
+        state.extraLimit = 60;
+        renderExtraLawsView();
+        return;
+      }
+      const dlBtn = e.target.closest('[data-extra-download]');
+      if (dlBtn) {
+        dlBtn.disabled = true;
+        dlBtn.textContent = '下載中...';
+        try {
+          await ensureLawLoaded(dlBtn.dataset.extraDownload);
+          renderExtraLawsView();
+        } catch (err) {
+          showToast('下載失敗，請確認網路連線');
+          dlBtn.disabled = false;
+          dlBtn.textContent = '下載離線';
+        }
+        return;
+      }
+      const openBtn = e.target.closest('[data-extra-open]');
+      if (openBtn) {
+        await openLawInTab(openBtn.dataset.extraOpen, null, '', true);
+        return;
+      }
+      const rmBtn = e.target.closest('[data-extra-remove]');
+      if (rmBtn) {
+        const pcode = rmBtn.dataset.extraRemove;
+        await TwLawDB.deleteExtraLaw(pcode);
+        state.extraLawsMap.delete(pcode);
+        state.lawsByPcode.delete(pcode);
+        updateVersionUI();
+        renderExtraLawsView();
+        showToast('已從本機移除該擴充法規快取');
+      }
+    });
+
+    let searchDebounce = null;
+    dom.quickSearchInput.addEventListener('input', () => {
+      const val = dom.quickSearchInput.value;
+      dom.btnClearSearch.classList.toggle('hidden', !val);
+      clearTimeout(searchDebounce);
+      if (!val.trim()) {
+        dom.searchDrawer.classList.add('hidden');
+        return;
+      }
+      searchDebounce = setTimeout(() => runFullTextSearch(val), 180);
+    });
+
+    dom.btnClearSearch.addEventListener('click', () => {
+      dom.quickSearchInput.value = '';
+      dom.btnClearSearch.classList.add('hidden');
+      dom.searchDrawer.classList.add('hidden');
+      dom.quickSearchInput.focus();
+    });
+
+    dom.btnCloseDrawer.addEventListener('click', () => {
+      dom.searchDrawer.classList.add('hidden');
+    });
+
+    dom.quickSearchForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await executeQuickSubmit(dom.quickSearchInput.value);
+    });
+
+    dom.searchList.addEventListener('click', async (e) => {
+      const hit = e.target.closest('.search-hit-item');
+      if (!hit) return;
+      const q = dom.quickSearchInput.value.trim();
+      const kind = hit.dataset.hitKind;
+      dom.searchDrawer.classList.add('hidden');
+
+      if (kind === 'jump-law-art' || kind === 'law-art') {
+        await openLawInTab(hit.dataset.pcode, hit.dataset.articleNo, kind === 'law-art' ? q : '', false);
+      } else if (kind === 'law-name') {
+        await openLawInTab(hit.dataset.pcode, null, '', false);
+      } else if (kind === 'jump-interp' || kind === 'interp') {
+        openInterpInTab(hit.dataset.interpId, kind === 'interp' ? q : '', false);
+      }
+    });
+
+    setupSheetSwipeDismiss();
+    setupChapterRail();
+    setupHighlighter();
+
+    dom.btnSheetClose.addEventListener('click', closeBottomSheet);
+    dom.sheetOverlay.addEventListener('click', (e) => {
+      if (e.target === dom.sheetOverlay) closeBottomSheet();
+    });
+    dom.btnSheetBack.addEventListener('click', () => {
+      if (state.sheetStack.length > 1) {
+        state.sheetStack.pop();
+        renderSheetEntry(state.sheetStack[state.sheetStack.length - 1]);
+      }
+    });
+    dom.sheetBody.addEventListener('click', async (e) => {
+      const chapJump = e.target.closest('[data-jump-chap-id]');
+      if (chapJump) {
+        const el = document.getElementById(chapJump.dataset.jumpChapId);
+        closeBottomSheet();
+        if (el) {
+          dom.viewWorkspace.scrollTop = Math.max(0, el.offsetTop - 8);
+          updateStickyHeaderAndRailOnScroll();
+          saveActiveTabScroll();
+        }
+        return;
+      }
+      const refLink = e.target.closest('.law-ref-link');
+      if (!refLink) return;
+      e.preventDefault();
+      if (refLink.dataset.refType === 'interp') {
+        openInterpRefInSheet(refLink.dataset.interpId);
+      } else if (refLink.dataset.refType === 'law') {
+        await openLawRefInSheet(refLink.dataset.pcode, refLink.dataset.lawName, refLink.dataset.articleNo);
+      }
+    });
+    dom.btnSheetBookmark.addEventListener('click', async () => {
+      const entry = state.sheetStack[state.sheetStack.length - 1];
+      if (!entry) return;
+      if (entry.kind === 'law') {
+        await toggleOrCreateBookmark('law', { pcode: entry.pcode, articleNo: entry.articleNo });
+      } else {
+        await toggleOrCreateBookmark('interp', { interpId: entry.item.id });
+      }
+    });
+    dom.btnSheetOpenTab.addEventListener('click', async () => {
+      const entry = state.sheetStack[state.sheetStack.length - 1];
+      if (!entry) return;
+      closeBottomSheet();
+      if (entry.kind === 'law') {
+        await openLawInTab(entry.pcode, entry.articleNo, '', true);
+      } else {
+        openInterpInTab(entry.item.id, '', true);
+      }
+    });
+
+    // 顯示設定彈窗（含目前閱讀法條的色彩標籤選擇）
+    dom.btnDisplaySettings.addEventListener('click', () => {
+      updateVersionUI();
+      const tab = getActiveTab();
+      if ((state.section === 'laws' || state.section === 'interps') && tab && tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) {
+        const law = state.lawsByPcode.get(tab.pcode);
+        dom.settingsLawColorLabel.textContent = `「${law ? law.name : '本法'}」色彩標籤`;
+        dom.settingsLawColorSwatches.innerHTML = renderColorSwatchesHtml(tab.pcode);
+        dom.settingsLawColorGroup.classList.remove('hidden');
+      } else {
+        dom.settingsLawColorGroup.classList.add('hidden');
+      }
+      dom.settingsOverlay.classList.remove('hidden');
+      dom.settingsOverlay.setAttribute('aria-hidden', 'false');
+    });
+    dom.settingsLawColorSwatches.addEventListener('click', (e) => {
+      const dot = e.target.closest('[data-set-color]');
+      if (!dot) return;
+      setLawColor(dot.dataset.colorPcode, dot.dataset.setColor);
+      dom.settingsLawColorSwatches.innerHTML = renderColorSwatchesHtml(dot.dataset.colorPcode);
+    });
+
+    // 自訂置頂與顏色彈窗事件
+    dom.btnClosePin.addEventListener('click', closePinModal);
+    dom.pinOverlay.addEventListener('click', (e) => {
+      if (e.target === dom.pinOverlay) closePinModal();
+    });
+    dom.pinSearchInput.addEventListener('input', (e) => {
+      state.pinSearch = e.target.value;
+      renderPinModal();
+    });
+    dom.btnResetPins.addEventListener('click', () => {
+      savePinnedPcodes([]);
+      renderPinModal();
+      renderCurrentView();
+      showToast('已重設為預設 15 部核心法典');
+    });
+    dom.pinModalList.addEventListener('click', async (e) => {
+      const colorDot = e.target.closest('[data-set-color]');
+      if (colorDot) {
+        setLawColor(colorDot.dataset.colorPcode, colorDot.dataset.setColor);
+        renderPinModal();
+        return;
+      }
+      const upBtn = e.target.closest('[data-pin-up]');
+      if (upBtn) {
+        const list = [...getPinnedPcodes()];
+        const idx = list.indexOf(upBtn.dataset.pinUp);
+        if (idx > 0) {
+          [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+          savePinnedPcodes(list);
+          renderPinModal();
+          renderCurrentView();
+        }
+        return;
+      }
+      const downBtn = e.target.closest('[data-pin-down]');
+      if (downBtn) {
+        const list = [...getPinnedPcodes()];
+        const idx = list.indexOf(downBtn.dataset.pinDown);
+        if (idx !== -1 && idx < list.length - 1) {
+          [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]];
+          savePinnedPcodes(list);
+          renderPinModal();
+          renderCurrentView();
+        }
+        return;
+      }
+      const rmBtn = e.target.closest('[data-pin-remove]');
+      if (rmBtn) {
+        const list = getPinnedPcodes().filter((p) => p !== rmBtn.dataset.pinRemove);
+        savePinnedPcodes(list);
+        renderPinModal();
+        renderCurrentView();
+        return;
+      }
+      const addBtn = e.target.closest('[data-pin-add]');
+      if (addBtn) {
+        const pcode = addBtn.dataset.pinAdd;
+        try {
+          await ensureLawLoaded(pcode);
+          const list = getPinnedPcodes();
+          if (!list.includes(pcode)) {
+            list.push(pcode);
+            savePinnedPcodes(list);
+          }
+          renderPinModal();
+          renderCurrentView();
+        } catch (_) {
+          showToast('下載法規失敗，無法置頂');
+        }
+      }
+    });
+    dom.btnCloseSettings.addEventListener('click', () => {
+      dom.settingsOverlay.classList.add('hidden');
+      dom.settingsOverlay.setAttribute('aria-hidden', 'true');
+    });
+    dom.settingsOverlay.addEventListener('click', (e) => {
+      if (e.target === dom.settingsOverlay) dom.btnCloseSettings.click();
+    });
+    dom.themeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.themeVal));
+    });
+    dom.fontSizeRange.addEventListener('input', (e) => applyFontSize(e.target.value));
+    dom.btnFontDec.addEventListener('click', () => applyFontSize(Number(dom.fontSizeRange.value) - 1));
+    dom.btnFontInc.addEventListener('click', () => applyFontSize(Number(dom.fontSizeRange.value) + 1));
+    dom.btnForceUpdate.addEventListener('click', async () => {
+      dom.btnCloseSettings.click();
+      await checkCloudUpdates(true);
+    });
+
+    // 書籤筆記編輯彈窗
+    dom.btnCloseNote.addEventListener('click', closeNoteModal);
+    dom.noteOverlay.addEventListener('click', (e) => {
+      if (e.target === dom.noteOverlay) closeNoteModal();
+    });
+    dom.btnSaveNote.addEventListener('click', async () => {
+      const bm = state.bookmarksMap.get(state.editingBookmarkId);
+      if (!bm) return;
+      bm.note = dom.noteTextarea.value.trim();
+      await TwLawDB.putBookmark(bm);
+      state.bookmarksMap.set(bm.id, bm);
+      closeNoteModal();
+      renderCurrentView();
+      showToast('筆記已儲存');
+    });
+    dom.btnDeleteBookmark.addEventListener('click', async () => {
+      if (!state.editingBookmarkId) return;
+      await TwLawDB.deleteBookmark(state.editingBookmarkId);
+      state.bookmarksMap.delete(state.editingBookmarkId);
+      closeNoteModal();
+      renderCurrentView();
+      showToast('已移除書籤');
+    });
+
+    // 即時更新固定章節表頭、右側數字軌道與記憶滾動位置
+    let scrollSaveTimer = null;
+    dom.viewWorkspace.addEventListener(
+      'scroll',
+      () => {
+        hideHighlightPopover();
+        updateStickyHeaderAndRailOnScroll();
+        clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = setTimeout(saveActiveTabScroll, 120);
+      },
+      { passive: true }
+    );
+  }
+
+  async function bootstrap() {
+    initPreferences();
+    loadTabsFromStorage();
+    bindEvents();
+    renderAll();
+    await initData();
+
+    if ('serviceWorker' in navigator) {
+      try {
+        await navigator.serviceWorker.register('./sw.js');
+      } catch (err) {
+        console.warn('Service Worker 註冊失敗:', err);
+      }
+    }
+  }
+
+  bootstrap();
+})();
