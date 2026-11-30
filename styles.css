@@ -111,7 +111,6 @@ html, body {
   padding: 0;
   width: 100%;
   height: 100%;
-  min-height: 100vh;
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
@@ -128,15 +127,13 @@ button, input, textarea {
   display: none !important;
 }
 
-/* 使用 position: fixed + top/right/bottom/left: 0 + height: 100% 完整貼合 iOS 主畫面 PWA 全螢幕（含底部 Home 指示條區） */
+/* 使用 position: fixed + 四邊歸零（不設 min-height: 100vh 與 100dvh），在 Safari 瀏覽器與主畫面偽 App 都能精準貼合可視視窗 */
 .app-shell {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  height: 100%;
-  min-height: 100vh;
   display: flex;
   flex-direction: column;
   max-width: 720px;
