@@ -78,7 +78,6 @@
     workspaceTabsBar: document.getElementById('workspace-tabs-bar'),
     workspaceTabsPinned: document.getElementById('workspace-tabs-pinned'),
     workspaceTabsScroll: document.getElementById('workspace-tabs-scroll'),
-    btnNewTab: document.getElementById('btn-new-tab'),
     stickyChapterBar: document.getElementById('sticky-chapter-bar'),
     viewWorkspace: document.getElementById('view-workspace'),
     viewBookmarks: document.getElementById('view-bookmarks'),
@@ -91,7 +90,7 @@
 
     thumbSearchDock: document.getElementById('thumb-search-dock'),
     btnMiniSearchFab: document.getElementById('btn-mini-search-fab'),
-    btnCollapseSearch: document.getElementById('btn-collapse-search'),
+    btnSearchIconToggle: document.getElementById('btn-search-icon-toggle'),
     quickSearchForm: document.getElementById('quick-search-form'),
     quickSearchInput: document.getElementById('quick-search-input'),
     btnClearSearch: document.getElementById('btn-clear-search'),
@@ -450,13 +449,28 @@
     };
   }
 
+  function makeInterpHomeTab() {
+    return {
+      id: 'tab_interp_home',
+      kind: 'interps',
+      mode: 'list',
+      title: '首頁',
+      isHomePinned: true,
+      interpId: null,
+      interpTypeFilter: 'all',
+      interpFilterText: '',
+      interpLimit: 40,
+      scrollTop: 0
+    };
+  }
+
   function makeDefaultTab(kind) {
     if (kind === 'interps') {
       return {
         id: createTabId(),
         kind: 'interps',
         mode: 'list',
-        title: '釋字／憲判總覽',
+        title: '釋字／憲判',
         interpId: null,
         interpTypeFilter: 'all',
         interpFilterText: '',
@@ -476,18 +490,41 @@
     };
   }
 
-  function ensurePinnedHomeFirst() {
-    let homeTab = state.tabs.find((t) => t.id === 'tab_home' || t.isHomePinned || (t.kind === 'laws' && t.mode === 'home'));
-    if (homeTab) {
-      homeTab.id = 'tab_home';
-      homeTab.isHomePinned = true;
-      homeTab.title = '首頁';
-      homeTab.mode = 'home';
-      homeTab.pcode = null;
-      state.tabs = [homeTab, ...state.tabs.filter((t) => t !== homeTab)];
+  function ensurePinnedHomes(activeId = null) {
+    let resolvedActiveId = activeId;
+
+    let lawHome = state.tabs.find((t) => t.id === 'tab_home' || (t.kind === 'laws' && (t.isHomePinned || t.mode === 'home')));
+    if (lawHome) {
+      if (resolvedActiveId === lawHome.id) resolvedActiveId = 'tab_home';
+      lawHome.id = 'tab_home';
+      lawHome.kind = 'laws';
+      lawHome.isHomePinned = true;
+      lawHome.title = '首頁';
+      lawHome.mode = 'home';
+      lawHome.pcode = null;
     } else {
-      state.tabs.unshift(makeHomeTab());
+      lawHome = makeHomeTab();
     }
+
+    let interpHome = state.tabs.find(
+      (t) => t.id === 'tab_interp_home' || (t.kind === 'interps' && (t.isHomePinned || t.mode === 'list'))
+    );
+    if (interpHome) {
+      if (resolvedActiveId === interpHome.id) resolvedActiveId = 'tab_interp_home';
+      interpHome.id = 'tab_interp_home';
+      interpHome.kind = 'interps';
+      interpHome.isHomePinned = true;
+      interpHome.title = '首頁';
+      interpHome.mode = 'list';
+      interpHome.interpId = null;
+    } else {
+      interpHome = makeInterpHomeTab();
+    }
+
+    const otherLaws = state.tabs.filter((t) => t.kind === 'laws' && t !== lawHome && t.id !== 'tab_home');
+    const otherInterps = state.tabs.filter((t) => t.kind === 'interps' && t !== interpHome && t.id !== 'tab_interp_home');
+    state.tabs = [lawHome, ...otherLaws, interpHome, ...otherInterps];
+    return resolvedActiveId;
   }
 
   function loadTabsFromStorage() {
@@ -499,10 +536,13 @@
           if (t.title === '法典首頁') t.title = '首頁';
         }
         state.tabs = saved;
-        ensurePinnedHomeFirst();
-        state.activeTabId = state.tabs.some((t) => t.id === savedActive) ? savedActive : state.tabs[0].id;
+        const normalizedActive = ensurePinnedHomes(savedActive);
+        state.activeTabId = state.tabs.some((t) => t.id === normalizedActive) ? normalizedActive : 'tab_home';
+        state.lastTabByKind = { laws: 'tab_home', interps: 'tab_interp_home' };
         for (const t of state.tabs) {
-          state.lastTabByKind[t.kind] = t.id;
+          if (!state.lastTabByKind[t.kind] || t.id === state.activeTabId) {
+            state.lastTabByKind[t.kind] = t.id;
+          }
         }
         const active = getActiveTab();
         if (active) state.section = active.kind;
@@ -510,7 +550,7 @@
       }
     } catch (_) {}
     const t1 = makeHomeTab();
-    const t2 = makeDefaultTab('interps');
+    const t2 = makeInterpHomeTab();
     state.tabs = [t1, t2];
     state.activeTabId = t1.id;
     state.lastTabByKind = { laws: t1.id, interps: t2.id };
@@ -551,12 +591,14 @@
       return;
     }
 
-    const homeTab = state.tabs[0];
-    if (homeTab && homeTab.id === 'tab_home') {
-      const homeActive = homeTab.id === state.activeTabId;
+    const currentKind = state.section === 'interps' ? 'interps' : 'laws';
+    const pinnedId = currentKind === 'interps' ? 'tab_interp_home' : 'tab_home';
+    const pinnedTab = state.tabs.find((t) => t.id === pinnedId) || state.tabs.find((t) => t.kind === currentKind && t.isHomePinned);
+
+    if (pinnedTab) {
+      const homeActive = pinnedTab.id === state.activeTabId;
       dom.workspaceTabsPinned.innerHTML = `
-        <div class="ws-tab ${homeActive ? 'active' : ''}" role="tab" aria-selected="${homeActive}" data-tab-id="${homeTab.id}">
-          <span class="ws-tab-dot"></span>
+        <div class="ws-tab ws-tab-home ${homeActive ? 'active' : ''}" role="tab" aria-selected="${homeActive}" data-tab-id="${pinnedTab.id}">
           <span class="ws-tab-label">首頁</span>
         </div>
       `;
@@ -564,11 +606,7 @@
       dom.workspaceTabsPinned.innerHTML = '';
     }
 
-    const activeTab = getActiveTab();
-    const onHomeTab = !activeTab || activeTab.id === 'tab_home';
-    dom.btnNewTab.classList.toggle('hidden', onHomeTab);
-
-    const scrollableTabs = state.tabs.filter((t) => t.id !== 'tab_home');
+    const scrollableTabs = state.tabs.filter((t) => t.kind === currentKind && t.id !== pinnedId);
     dom.workspaceTabsScroll.innerHTML = scrollableTabs
       .map((t) => {
         const isActive = t.id === state.activeTabId;
@@ -616,7 +654,11 @@
       const expanded = Boolean(state.miniSearchExpanded);
       dom.btnMiniSearchFab.classList.toggle('hidden', expanded);
       dom.quickSearchForm.classList.toggle('hidden', !expanded);
-      dom.btnCollapseSearch.classList.toggle('hidden', !expanded);
+      if (dom.btnSearchIconToggle) {
+        dom.btnSearchIconToggle.classList.add('can-collapse');
+        dom.btnSearchIconToggle.setAttribute('aria-label', '收合搜尋框');
+        dom.btnSearchIconToggle.title = '再點一次放大鏡收合搜尋框';
+      }
 
       if (tab.kind === 'laws') {
         const law = state.lawsByPcode.get(tab.pcode);
@@ -632,7 +674,11 @@
       dom.viewWorkspace.classList.remove('has-mini-fab');
       dom.btnMiniSearchFab.classList.add('hidden');
       dom.quickSearchForm.classList.remove('hidden');
-      dom.btnCollapseSearch.classList.add('hidden');
+      if (dom.btnSearchIconToggle) {
+        dom.btnSearchIconToggle.classList.remove('can-collapse');
+        dom.btnSearchIconToggle.setAttribute('aria-label', '聚焦搜尋輸入框');
+        dom.btnSearchIconToggle.title = '搜尋法條或釋字';
+      }
       dom.quickSearchInput.placeholder = '速跳「民 184」「釋 748」或搜尋法條...';
     }
   }
@@ -672,15 +718,20 @@
     };
 
     const commitDomTabOrder = () => {
+      const currentKind = state.section === 'interps' ? 'interps' : 'laws';
+      const pinnedId = currentKind === 'interps' ? 'tab_interp_home' : 'tab_home';
       const orderedIds = Array.from(dom.workspaceTabsScroll.querySelectorAll('.ws-tab'))
         .map((el) => el.dataset.tabId)
-        .filter((id) => id && id !== 'tab_home');
+        .filter((id) => id && id !== 'tab_home' && id !== 'tab_interp_home');
       if (!orderedIds.length) return;
       const tabById = new Map(state.tabs.map((t) => [t.id, t]));
-      const homeTab = tabById.get('tab_home');
+      const pinnedTab = tabById.get(pinnedId);
       const reordered = orderedIds.map((id) => tabById.get(id)).filter(Boolean);
-      const rest = state.tabs.filter((t) => t.id !== 'tab_home' && !orderedIds.includes(t.id));
-      state.tabs = [...(homeTab ? [homeTab] : []), ...reordered, ...rest];
+      const remainingSameKind = state.tabs.filter(
+        (t) => t.kind === currentKind && t.id !== pinnedId && !orderedIds.includes(t.id)
+      );
+      const otherKindTabs = state.tabs.filter((t) => t.kind !== currentKind);
+      state.tabs = [...(pinnedTab ? [pinnedTab] : []), ...reordered, ...remainingSameKind, ...otherKindTabs];
       persistTabs();
     };
 
@@ -863,6 +914,7 @@
       replaceIfEmpty &&
       current &&
       current.id !== 'tab_home' &&
+      current.id !== 'tab_interp_home' &&
       current.kind === kind &&
       ((kind === 'laws' && current.mode === 'home') || (kind === 'interps' && current.mode === 'list' && !current.interpFilterText))
     ) {
@@ -893,13 +945,18 @@
   }
 
   function closeTab(tabId) {
-    if (tabId === 'tab_home' || state.tabs.length <= 1) return;
+    if (tabId === 'tab_home' || tabId === 'tab_interp_home' || state.tabs.length <= 1) return;
     const idx = state.tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
+    const closedKind = state.tabs[idx].kind;
+    const sameKindBefore = state.tabs.filter((t) => t.kind === closedKind);
+    const kindIdx = sameKindBefore.findIndex((t) => t.id === tabId);
     const wasActive = state.activeTabId === tabId;
     state.tabs.splice(idx, 1);
     if (wasActive) {
-      const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
+      const remainingSameKind = state.tabs.filter((t) => t.kind === closedKind);
+      const fallbackId = closedKind === 'interps' ? 'tab_interp_home' : 'tab_home';
+      const next = remainingSameKind[Math.min(Math.max(0, kindIdx - 1), remainingSameKind.length - 1)] || state.tabs.find((t) => t.id === fallbackId) || state.tabs[0];
       state.activeTabId = next.id;
       state.section = next.kind;
       state.lastTabByKind[next.kind] = next.id;
@@ -934,11 +991,15 @@
       const active = getActiveTab();
       if (!active || active.kind !== section) {
         const candidateId = state.lastTabByKind[section];
-        const candidate = state.tabs.find((t) => t.id === candidateId) || state.tabs.find((t) => t.kind === section);
+        const fallbackId = section === 'interps' ? 'tab_interp_home' : 'tab_home';
+        const candidate =
+          state.tabs.find((t) => t.id === candidateId && t.kind === section) ||
+          state.tabs.find((t) => t.id === fallbackId) ||
+          state.tabs.find((t) => t.kind === section);
         if (candidate) {
           state.activeTabId = candidate.id;
         } else {
-          const created = makeDefaultTab(section);
+          const created = section === 'interps' ? makeInterpHomeTab() : makeHomeTab();
           state.tabs.push(created);
           state.activeTabId = created.id;
         }
@@ -1043,13 +1104,22 @@
       });
     } else {
       const tab = getActiveTab();
-      if (!tab || tab.kind !== 'interps') {
-        openNewTab('interps', {
-          mode: 'detail',
-          interpId: item.id,
-          title: shortTitle,
-          highlightQuery
-        }, true);
+      if (!tab || tab.kind !== 'interps' || tab.id === 'tab_interp_home') {
+        const existingTab = state.tabs.find(
+          (t) => t.kind === 'interps' && t.id !== 'tab_interp_home' && t.mode === 'detail' && t.interpId === item.id
+        );
+        if (existingTab) {
+          existingTab.title = shortTitle;
+          existingTab.highlightQuery = highlightQuery;
+          switchToTab(existingTab.id);
+        } else {
+          openNewTab('interps', {
+            mode: 'detail',
+            interpId: item.id,
+            title: shortTitle,
+            highlightQuery
+          }, false);
+        }
       } else {
         tab.mode = 'detail';
         tab.interpId = item.id;
@@ -1797,7 +1867,8 @@
   }
 
   function positionPopoverAtRect(rect) {
-    const top = Math.max(60, rect.top - 48);
+    const bottomSafeLimit = Math.max(96, window.innerHeight - 136);
+    const top = Math.min(bottomSafeLimit, Math.max(76, rect.bottom + 12));
     const left = Math.min(window.innerWidth - 70, Math.max(70, rect.left + rect.width / 2));
     dom.highlightPopover.style.top = `${top}px`;
     dom.highlightPopover.style.left = `${left}px`;
@@ -2865,11 +2936,6 @@
 
     setupTabReordering();
 
-    dom.btnNewTab.addEventListener('click', () => {
-      const kind = state.section === 'interps' ? 'interps' : 'laws';
-      openNewTab(kind);
-    });
-
     dom.viewWorkspace.addEventListener('click', async (e) => {
       // 點擊既有「劃重點」標記（若同時不是正在拖曳選取文字），跳出移除工具
       const userHl = e.target.closest('mark.user-hl');
@@ -3062,9 +3128,13 @@
       setMiniSearchExpanded(true);
     });
 
-    dom.btnCollapseSearch.addEventListener('click', () => {
-      dom.searchDrawer.classList.add('hidden');
-      setMiniSearchExpanded(false);
+    dom.btnSearchIconToggle?.addEventListener('click', () => {
+      if (dom.thumbSearchDock.classList.contains('is-mini') && state.miniSearchExpanded) {
+        dom.searchDrawer.classList.add('hidden');
+        setMiniSearchExpanded(false);
+      } else {
+        dom.quickSearchInput.focus();
+      }
     });
 
     dom.btnClearSearch.addEventListener('click', () => {
@@ -3343,19 +3413,35 @@
       { passive: true }
     );
 
-    // 適配 iOS 虛擬鍵盤開關時的可視高度（平常維持 inset: 0 消除偽 App 底部空白）
-    if (window.visualViewport && dom.appShell) {
-      const syncViewportHeight = () => {
+    // 適配 iOS 主畫面獨立 App 高度（消除底部空白）與虛擬鍵盤開關時的可視高度
+    if (dom.appShell) {
+      const syncAppShellHeight = () => {
         const vv = window.visualViewport;
-        if (vv.height < window.innerHeight - 80) {
+        if (vv && vv.height < window.innerHeight - 80) {
           dom.appShell.style.height = `${vv.height}px`;
           dom.appShell.style.bottom = 'auto';
-        } else {
-          dom.appShell.style.height = '';
-          dom.appShell.style.bottom = '';
+          return;
+        }
+        dom.appShell.style.height = '';
+        dom.appShell.style.bottom = '';
+
+        const isStandalone = document.documentElement.classList.contains('is-standalone');
+        if (isStandalone && window.screen && window.screen.height > window.screen.width) {
+          const headerPadTop = dom.topHeader ? parseFloat(getComputedStyle(dom.topHeader).paddingTop) || 0 : 0;
+          const rectHeight = dom.appShell.getBoundingClientRect().height;
+          if (headerPadTop > 16 && rectHeight < window.screen.height - 2) {
+            dom.appShell.style.height = `${window.screen.height}px`;
+            dom.appShell.style.bottom = 'auto';
+          }
         }
       };
-      window.visualViewport.addEventListener('resize', syncViewportHeight);
+      syncAppShellHeight();
+      requestAnimationFrame(syncAppShellHeight);
+      window.addEventListener('resize', syncAppShellHeight);
+      window.addEventListener('orientationchange', () => setTimeout(syncAppShellHeight, 80));
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncAppShellHeight);
+      }
     }
   }
 

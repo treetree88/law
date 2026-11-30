@@ -39,13 +39,10 @@
       </div>
     </header>
 
-    <!-- 頂部 Safari 式多分頁標籤列（「首頁」永久向左置頂，其餘分頁可左右滑動與拖曳調序） -->
+    <!-- 頂部 Safari 式多分頁標籤列（各功能首頁永久向左置頂，其餘分頁可左右滑動與拖曳調序） -->
     <div id="workspace-tabs-bar" class="workspace-tabs-bar">
       <div id="workspace-tabs-pinned" class="workspace-tabs-pinned"></div>
       <div id="workspace-tabs-scroll" class="workspace-tabs-scroll" role="tablist" aria-label="閱讀分頁"></div>
-      <button id="btn-new-tab" class="btn-new-tab" type="button" title="新增分頁" aria-label="新增分頁">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      </button>
     </div>
 
     <!-- 主捲動視圖容器 -->
@@ -85,9 +82,9 @@
       </button>
 
       <form id="quick-search-form" class="search-pill" autocomplete="off">
-        <span class="search-icon" aria-hidden="true">
+        <button id="btn-search-icon-toggle" class="search-icon-btn" type="button" aria-label="搜尋或收合搜尋框" title="點擊收合搜尋框">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        </span>
+        </button>
         <input
           id="quick-search-input"
           type="search"
@@ -96,7 +93,6 @@
           aria-label="速跳條文或全文搜尋"
         />
         <button id="btn-clear-search" class="search-clear hidden" type="button" aria-label="清除搜尋">✕</button>
-        <button id="btn-collapse-search" class="search-clear hidden" type="button" aria-label="縮小搜尋框">▾</button>
         <button class="search-go-btn" type="submit">前往</button>
       </form>
     </div>

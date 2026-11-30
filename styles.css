@@ -142,15 +142,15 @@ button, input, textarea {
   overflow: hidden;
 }
 
-/* iOS 主畫面獨立 App 模式：維持 position: fixed 四邊歸零不超出版面，僅調整底欄安全間距避免文字被 Home 條遮切 */
+/* iOS 主畫面獨立 App 模式：維持不超過實體螢幕並補齊底部安全間距，避免下方留白或文字裁切 */
 @media all and (display-mode: standalone) {
   .bottom-tab-bar {
-    padding: 5px 4px calc(max(var(--safe-bottom), 18px) + 2px);
+    padding: 6px 4px calc(max(var(--safe-bottom), 20px) + 6px);
   }
 }
 
 html.is-standalone .bottom-tab-bar {
-  padding: 5px 4px calc(max(var(--safe-bottom), 18px) + 2px);
+  padding: 6px 4px calc(max(var(--safe-bottom), 20px) + 6px);
 }
 
 /* 頂部標題列 */
@@ -343,6 +343,47 @@ html.is-standalone .bottom-tab-bar {
   border-color: var(--border);
   box-shadow: var(--shadow-sm);
   font-weight: 600;
+}
+
+.ws-tab.ws-tab-home {
+  padding: 0 12px;
+  background: #1e293b;
+  color: #ffffff;
+  font-weight: 700;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ws-tab.ws-tab-home.active {
+  background: #0f172a;
+  color: #ffffff;
+  font-weight: 700;
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] .ws-tab.ws-tab-home {
+    background: #24324a;
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+  :root[data-theme="auto"] .ws-tab.ws-tab-home.active {
+    background: #334155;
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.36);
+  }
+}
+
+:root[data-theme="dark"] .ws-tab.ws-tab-home {
+  background: #24324a;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme="dark"] .ws-tab.ws-tab-home.active {
+  background: #334155;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.36);
 }
 
 .ws-tab.dragging {
@@ -1185,10 +1226,25 @@ html.is-standalone .thumb-search-dock.is-mini {
   box-shadow: var(--shadow-sm);
 }
 
-.search-icon {
+.search-icon-btn {
+  border: none;
+  background: transparent;
+  padding: 2px;
   color: var(--text-muted);
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.search-icon-btn.can-collapse {
+  color: var(--accent-text);
+}
+
+.search-icon-btn:active {
+  transform: scale(0.9);
 }
 
 #quick-search-input {
