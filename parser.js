@@ -11,12 +11,14 @@ const TwLawParser = (() => {
     '民': '民法',
     '民法': '民法',
     '民訴': '民事訴訟法',
+    '民訴法': '民事訴訟法',
     '民事訴訟': '民事訴訟法',
     '民事訴訟法': '民事訴訟法',
     '刑': '中華民國刑法',
     '刑法': '中華民國刑法',
     '中華民國刑法': '中華民國刑法',
     '刑訴': '刑事訴訟法',
+    '刑訴法': '刑事訴訟法',
     '刑事訴訟': '刑事訴訟法',
     '刑事訴訟法': '刑事訴訟法',
     '公司': '公司法',
@@ -29,52 +31,75 @@ const TwLawParser = (() => {
     '行政程序': '行政程序法',
     '行政程序法': '行政程序法',
     '行訴': '行政訴訟法',
+    '行訴法': '行政訴訟法',
     '行政訴訟': '行政訴訟法',
     '行政訴訟法': '行政訴訟法',
     '行罰': '行政罰法',
+    '行罰法': '行政罰法',
     '行政罰': '行政罰法',
     '行政罰法': '行政罰法',
     '行執': '行政執行法',
+    '行執法': '行政執行法',
     '行政執行': '行政執行法',
     '行政執行法': '行政執行法',
     '訴願': '訴願法',
     '訴願法': '訴願法',
     '國賠': '國家賠償法',
+    '國賠法': '國家賠償法',
     '國家賠償': '國家賠償法',
     '國家賠償法': '國家賠償法',
     '憲訴': '憲法訴訟法',
+    '憲訴法': '憲法訴訟法',
     '憲法訴訟': '憲法訴訟法',
+    '憲法訴訟法': '憲法訴訟法',
     '消保': '消費者保護法',
+    '消保法': '消費者保護法',
     '勞基': '勞動基準法',
+    '勞基法': '勞動基準法',
     '強執': '強制執行法',
+    '強執法': '強制執行法',
     '強制執行': '強制執行法',
     '家事': '家事事件法',
+    '家事法': '家事事件法',
     '少事': '少年事件處理法',
     '著作': '著作權法',
     '商標': '商標法',
     '專利': '專利法',
     '個資': '個人資料保護法',
+    '個資法': '個人資料保護法',
     '公平': '公平交易法',
+    '公平法': '公平交易法',
     '證交': '證券交易法',
+    '證交法': '證券交易法',
     '海商': '海商法',
     '土地': '土地法',
     '國籍': '國籍法',
     '貪污': '貪污治罪條例',
+    '貪污條例': '貪污治罪條例',
     '毒品': '毒品危害防制條例',
+    '毒品條例': '毒品危害防制條例',
     '兒少': '兒童及少年福利與權益保障法',
     '性平': '性別平等工作法',
     '道交': '道路交通管理處罰條例',
+    '道交條例': '道路交通管理處罰條例',
     '家暴': '家庭暴力防治法',
+    '家暴法': '家庭暴力防治法',
     '國安': '國家安全法',
+    '國安法': '國家安全法',
     '選罷': '公職人員選舉罷免法',
+    '選罷法': '公職人員選舉罷免法',
     '集遊': '集會遊行法',
+    '集遊法': '集會遊行法',
     '破產': '破產法',
     '提存': '提存法',
     '公證': '公證法',
     '仲裁': '仲裁法',
     '法組': '法院組織法',
     '大審法': '司法院大法官審理案件法',
-    '涉民': '涉外民事法律適用法'
+    '大法官審理案件法': '司法院大法官審理案件法',
+    '減租條例': '耕地三七五減租條例',
+    '涉民': '涉外民事法律適用法',
+    '涉民法': '涉外民事法律適用法'
   };
 
   const CN_DIGITS = {
@@ -93,6 +118,14 @@ const TwLawParser = (() => {
       .replace(/卅/g, '三十')
       .trim();
     if (/^\d+$/.test(s)) return parseInt(s, 10);
+    // 處理無十百千進位字之逐字中文編號（如「五八五」「三二五」「二0一」）
+    if (/^[零〇一二兩三四五六七八九0-9]+$/.test(s)) {
+      const mapped = Array.from(s)
+        .map((ch) => (ch in CN_DIGITS ? String(CN_DIGITS[ch]) : ch))
+        .join('');
+      const parsed = parseInt(mapped, 10);
+      return Number.isNaN(parsed) || parsed <= 0 ? NaN : parsed;
+    }
     let total = 0;
     let current = 0;
     for (const ch of s) {
@@ -268,11 +301,17 @@ const TwLawParser = (() => {
 
   function matchLawSuffix(prefix, lookupMap) {
     if (!prefix) return null;
+    if (prefix.endsWith('本法施行細則')) {
+      return { matchedLen: 6, kind: 'self-detail' };
+    }
+    if (prefix.endsWith('同法施行細則') || prefix.endsWith('該法施行細則')) {
+      return { matchedLen: 6, kind: 'same-detail' };
+    }
     if (prefix.endsWith('本法') || prefix.endsWith('本條例')) {
       return { matchedLen: prefix.endsWith('本法') ? 2 : 3, kind: 'self' };
     }
     if (prefix.endsWith('同法') || prefix.endsWith('該法') || prefix.endsWith('同條例') || prefix.endsWith('該條例')) {
-      const matchedLen = (prefix.endsWith('條例')) ? 3 : 2;
+      const matchedLen = prefix.endsWith('條例') ? 3 : 2;
       return { matchedLen, kind: 'same' };
     }
     const maxLen = Math.min(prefix.length, 36);
@@ -304,11 +343,12 @@ const TwLawParser = (() => {
     if (!rawText) return '';
 
     const tokenRe =
-      /(釋字第\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+\s*號)|([0-9０-９一二三四五六七八九十百零〇]+\s*年憲判字第\s*[0-9０-９一二三四五六七八九十零〇]+\s*號)|((?:[\u4e00-\u9fa5]{0,36})?)第\s*([0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?(?:\s*[、及與]\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?)*)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十零〇]+))?|(?<![目當])(前[二三四五六七八九]?條|次條|本條)(?!文|例)/g;
+      /(釋字第\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+\s*號(?:\s*[、及與或]\s*第?\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+\s*號)*)|([0-9０-９一二三四五六七八九十百零〇]+\s*年憲判字第\s*[0-9０-９一二三四五六七八九十零〇]+\s*號(?:\s*[、及與或]\s*第?\s*[0-9０-９一二三四五六七八九十零〇]+\s*號)*)|((?:(?!第)[\u4e00-\u9fa5]){0,36}?)第\s*([0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?(?:\s*[、及與至]\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?)*)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十零〇]+))?|(?<=[、及與至])\s*([0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十零〇]+))?|(?<![目當])(前[二三四五六七八九十]?條|次條|本條)(?!文|例)/g;
 
     let out = '';
     let lastIdx = 0;
     let lastLawRef = null;
+    let prevEndedWithTiao = false;
     let match;
 
     while ((match = tokenRe.exec(rawText)) !== null) {
@@ -318,34 +358,62 @@ const TwLawParser = (() => {
         if (/[。\n]/.test(between)) {
           lastLawRef = null;
         }
+        if (/[^\s、及與至]/.test(between)) {
+          prevEndedWithTiao = false;
+        }
         out += highlightText(escapeHtml(between), highlightQuery);
       }
 
       if (match[1]) {
         const rawCite = match[1];
-        const numMatch = rawCite.match(/([0-9０-９一二三四五六七八九十百千零〇廿卅]+)/);
-        const num = numMatch ? chineseToNumber(numMatch[1]) : NaN;
-        if (!Number.isNaN(num)) {
-          const interpId = `釋字第${num}號`;
-          out += `<a class="law-ref-link" data-ref-type="interp" data-interp-id="${escapeHtml(interpId)}">${highlightText(escapeHtml(rawCite), highlightQuery)}</a>`;
-        } else {
-          out += highlightText(escapeHtml(rawCite), highlightQuery);
+        const numPat = /(?:釋字)?(?:第\s*)?([0-9０-９一二三四五六七八九十百千零〇廿卅]+)\s*號/g;
+        let lastPos = 0;
+        let nm;
+        while ((nm = numPat.exec(rawCite)) !== null) {
+          if (nm.index > lastPos) {
+            out += highlightText(escapeHtml(rawCite.slice(lastPos, nm.index)), highlightQuery);
+          }
+          const num = chineseToNumber(nm[1]);
+          if (!Number.isNaN(num)) {
+            const interpId = `釋字第${num}號`;
+            out += `<a class="law-ref-link" data-ref-type="interp" data-interp-id="${escapeHtml(interpId)}">${highlightText(escapeHtml(nm[0]), highlightQuery)}</a>`;
+          } else {
+            out += highlightText(escapeHtml(nm[0]), highlightQuery);
+          }
+          lastPos = numPat.lastIndex;
         }
+        if (lastPos < rawCite.length) {
+          out += highlightText(escapeHtml(rawCite.slice(lastPos)), highlightQuery);
+        }
+        prevEndedWithTiao = false;
       } else if (match[2]) {
         const rawCite = match[2];
-        const parts = rawCite.match(/([0-9０-９一二三四五六七八九十百零〇]+)\s*年憲判字第\s*([0-9０-９一二三四五六七八九十零〇]+)\s*號/);
-        if (parts) {
-          const y = chineseToNumber(parts[1]);
-          const n = chineseToNumber(parts[2]);
-          if (!Number.isNaN(y) && !Number.isNaN(n)) {
-            const interpId = `${y}年憲判字第${n}號`;
-            out += `<a class="law-ref-link" data-ref-type="interp" data-interp-id="${escapeHtml(interpId)}">${highlightText(escapeHtml(rawCite), highlightQuery)}</a>`;
-          } else {
-            out += highlightText(escapeHtml(rawCite), highlightQuery);
+        const firstParts = rawCite.match(/([0-9０-９一二三四五六七八九十百零〇]+)\s*年憲判字第\s*([0-9０-９一二三四五六七八九十零〇]+)\s*號/);
+        if (firstParts) {
+          const year = chineseToNumber(firstParts[1]);
+          const numPat = /(?:[0-9０-９一二三四五六七八九十百零〇]+\s*年憲判字)?(?:第\s*)?([0-9０-９一二三四五六七八九十零〇]+)\s*號/g;
+          let lastPos = 0;
+          let nm;
+          while ((nm = numPat.exec(rawCite)) !== null) {
+            if (nm.index > lastPos) {
+              out += highlightText(escapeHtml(rawCite.slice(lastPos, nm.index)), highlightQuery);
+            }
+            const n = chineseToNumber(nm[1]);
+            if (!Number.isNaN(year) && !Number.isNaN(n)) {
+              const interpId = `${year}年憲判字第${n}號`;
+              out += `<a class="law-ref-link" data-ref-type="interp" data-interp-id="${escapeHtml(interpId)}">${highlightText(escapeHtml(nm[0]), highlightQuery)}</a>`;
+            } else {
+              out += highlightText(escapeHtml(nm[0]), highlightQuery);
+            }
+            lastPos = numPat.lastIndex;
+          }
+          if (lastPos < rawCite.length) {
+            out += highlightText(escapeHtml(rawCite.slice(lastPos)), highlightQuery);
           }
         } else {
           out += highlightText(escapeHtml(rawCite), highlightQuery);
         }
+        prevEndedWithTiao = false;
       } else if (match[4]) {
         const prefix = match[3] || '';
         const numsGroup = match[4];
@@ -364,6 +432,21 @@ const TwLawParser = (() => {
             targetPcode = context?.pcode || null;
             targetName = context?.lawName || null;
             lastLawRef = null;
+          } else if (suffixHit.kind === 'self-detail') {
+            const detailLaw = context?.lawName ? lookupMap.get(`${context.lawName}施行細則`) : null;
+            if (detailLaw) {
+              targetPcode = detailLaw.pcode;
+              targetName = detailLaw.name;
+              lastLawRef = detailLaw;
+            }
+          } else if (suffixHit.kind === 'same-detail') {
+            const baseName = lastLawRef?.name || context?.lawName || '';
+            const detailLaw = baseName ? lookupMap.get(`${baseName}施行細則`) : null;
+            if (detailLaw) {
+              targetPcode = detailLaw.pcode;
+              targetName = detailLaw.name;
+              lastLawRef = detailLaw;
+            }
           } else if (suffixHit.kind === 'same') {
             if (lastLawRef) {
               targetPcode = lastLawRef.pcode;
@@ -379,7 +462,10 @@ const TwLawParser = (() => {
           }
         } else {
           const trimmedPrefix = prefix.trim();
-          const isContinuation = lastLawRef && (/^[及與或至跟同]$/.test(trimmedPrefix) || (!trimmedPrefix && /[、及與至或]$/.test(rawText.slice(Math.max(0, idx - 3), idx))));
+          const qualifierCont = /^(?:(?:第[一二三四五六七八九十百0-9]+[項款目]|前段|後段|中段|但書|本文|之[一二三四五六七八九十0-9]+|各款|各項|及|與|或|至|跟|同|並|、|，|\s)+)$/.test(trimmedPrefix);
+          const isContinuation =
+            lastLawRef &&
+            (qualifierCont || (!trimmedPrefix && /[、及與至或並]$/.test(rawText.slice(Math.max(0, idx - 4), idx))));
           if (isContinuation) {
             targetPcode = lastLawRef.pcode;
             targetName = lastLawRef.name;
@@ -395,11 +481,11 @@ const TwLawParser = (() => {
         out += highlightText(escapeHtml(leadPlain), highlightQuery);
 
         const artTextOnly = match[0].slice(prefix.length);
-        if (targetPcode && /[、及與]/.test(numsGroup)) {
+        if (targetPcode && /[、及與至]/.test(numsGroup)) {
           if (lawLabel) {
             out += highlightText(escapeHtml(lawLabel), highlightQuery);
           }
-          const parts = numsGroup.split(/(\s*[、及與]\s*)/);
+          const parts = numsGroup.split(/(\s*[、及與至]\s*)/);
           const leadingIdx = artTextOnly.indexOf(numsGroup);
           out += highlightText(escapeHtml(artTextOnly.slice(0, leadingIdx)), highlightQuery);
           parts.forEach((seg, segIdx) => {
@@ -426,15 +512,29 @@ const TwLawParser = (() => {
             out += highlightText(escapeHtml(lawLabel + artTextOnly), highlightQuery);
           }
         }
+        prevEndedWithTiao = true;
       } else if (match[6]) {
-        const kw = match[6];
+        const bareNum = match[6];
+        const bareSub = match[7] || '';
+        const targetPcode = lastLawRef?.pcode || context?.pcode || null;
+        const targetName = lastLawRef?.name || context?.lawName || null;
+        const articleNo = normalizeArticleNo(bareNum, bareSub);
+        if (prevEndedWithTiao && targetPcode && articleNo) {
+          out += makeLawAnchor(targetPcode, targetName, articleNo, match[0], highlightQuery);
+          prevEndedWithTiao = true;
+        } else {
+          out += highlightText(escapeHtml(match[0]), highlightQuery);
+          prevEndedWithTiao = false;
+        }
+      } else if (match[8]) {
+        const kw = match[8];
         if (kw === '前條' && context?.pcode && context?.prevArticleNo) {
           out += makeLawAnchor(context.pcode, context.lawName, context.prevArticleNo, kw, highlightQuery);
         } else if (kw === '次條' && context?.pcode && context?.nextArticleNo) {
           out += makeLawAnchor(context.pcode, context.lawName, context.nextArticleNo, kw, highlightQuery);
         } else if (kw === '本條' && context?.pcode && context?.currentArticleNo) {
           out += makeLawAnchor(context.pcode, context.lawName, context.currentArticleNo, kw, highlightQuery);
-        } else if (/^前([二三四五六七八九])條$/.test(kw) && context?.pcode && Array.isArray(context?.prevArticles) && context.prevArticles.length) {
+        } else if (/^前([二三四五六七八九十])條$/.test(kw) && context?.pcode && Array.isArray(context?.prevArticles) && context.prevArticles.length) {
           const cnt = chineseToNumber(kw.slice(1, 2));
           const targets = context.prevArticles.slice(-cnt);
           if (targets.length) {
@@ -445,6 +545,7 @@ const TwLawParser = (() => {
         } else {
           out += highlightText(escapeHtml(kw), highlightQuery);
         }
+        prevEndedWithTiao = false;
       }
 
       lastIdx = tokenRe.lastIndex;

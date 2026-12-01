@@ -51,8 +51,17 @@
 
     // 閱讀器章節軌道與固定表頭狀態
     chapterAnchors: [],     // [{ domId, label, level, numLabel }]
-    railMilestones: [],     // [{ label, num, domId }]
+    railMilestones: [],     // [{ label, num, articleNo, prio }]
+    visibleRailMilestones: [],
+    railBounds: { firstTop: 0, span: 1, maxScroll: 1 },
+    railDragging: false,
     activeChapterText: '',
+
+    // 捲動時收合頂底工具列狀態
+    compactChrome: false,
+    compactLockUntil: 0,
+    lastScrollY: 0,
+    scrollDirDelta: 0,
 
     // 劃重點暫存選取區段
     pendingSelection: null, // { targetKey, start, end, text, label }
@@ -629,6 +638,55 @@
     }
   }
 
+  function getActiveScrollTop() {
+    if (isWindowScrollMode()) {
+      return getMainScrollTop();
+    }
+    const el = getActiveScrollElement();
+    return el ? el.scrollTop || 0 : 0;
+  }
+
+  function setCompactChrome(compact) {
+    const next = Boolean(compact);
+    if (state.compactChrome === next) return;
+    state.compactChrome = next;
+    state.compactLockUntil = Date.now() + 260;
+    document.documentElement.classList.toggle('is-scrolled-compact', next);
+    requestAnimationFrame(() => syncRailTopVar());
+  }
+
+  function updateScrollDirectionChrome() {
+    if (state.railDragging) return;
+    if (Date.now() < state.compactLockUntil) {
+      state.lastScrollY = getActiveScrollTop();
+      state.scrollDirDelta = 0;
+      return;
+    }
+    const y = Math.max(0, getActiveScrollTop());
+    const dy = y - state.lastScrollY;
+    state.lastScrollY = y;
+
+    if (y <= 18) {
+      state.scrollDirDelta = 0;
+      setCompactChrome(false);
+      return;
+    }
+    if (Math.abs(dy) < 1) return;
+
+    if ((dy > 0 && state.scrollDirDelta < 0) || (dy < 0 && state.scrollDirDelta > 0)) {
+      state.scrollDirDelta = 0;
+    }
+    state.scrollDirDelta += dy;
+
+    if (state.scrollDirDelta >= 28 && y > 64) {
+      state.scrollDirDelta = 0;
+      setCompactChrome(true);
+    } else if (state.scrollDirDelta <= -18) {
+      state.scrollDirDelta = 0;
+      setCompactChrome(false);
+    }
+  }
+
   function saveActiveTabScroll() {
     const tab = getActiveTab();
     if (tab && (state.section === 'laws' || state.section === 'interps')) {
@@ -955,6 +1013,7 @@
   function switchToTab(tabId, targetArticleToFlash = null) {
     saveActiveTabScroll();
     hideHighlightPopover();
+    setCompactChrome(false);
     state.miniSearchExpanded = false;
     dom.searchDrawer.classList.add('hidden');
     const tab = state.tabs.find((t) => t.id === tabId);
@@ -1046,6 +1105,7 @@
   function switchSection(section) {
     saveActiveTabScroll();
     hideHighlightPopover();
+    setCompactChrome(false);
 
     // 再次點擊下方「法規查詢」或「釋字/憲判」即回到該區首頁（若已在首頁則捲動至頂端）
     if (section === state.section && (section === 'laws' || section === 'interps')) {
@@ -1377,11 +1437,10 @@
     const artPosByNo = new Map();
     onlyArts.forEach((a, i) => artPosByNo.set(a.no, i));
 
-    const maxDisplay = 24;
     let milestones = [];
 
     if (rawChapters.length > 0) {
-      // 蒐集各編章節的起始條號，依層級優先權（編3 > 章2 > 節1）
+      // 蒐集各編章節的起始條號，依層級優先權（首尾99 > 編3 > 章2 > 節1）交由 layoutChapterRailMilestones 依實際排版高度配置
       const candidatesMap = new Map();
       const registerCandidate = (artNo, label, prio) => {
         if (!artNo || !artPosByNo.has(artNo)) return;
@@ -1400,44 +1459,9 @@
       const lastArt = onlyArts[onlyArts.length - 1];
       registerCandidate(lastArt.no, lastArt.no, 99);
 
-      let sorted = Array.from(candidatesMap.values()).sort((a, b) => a.pos - b.pos);
-
-      // 若章節數量過多（例如民法 139 個編章節），先依高層級篩選並維持適當條文間距至多 ~24 個條號
-      if (sorted.length > maxDisplay) {
-        const minGap = Math.max(1, Math.floor(onlyArts.length / maxDisplay));
-        const picked = [];
-        // 先挑選 編 / 章 與首尾
-        for (const item of sorted) {
-          if (item.prio >= 2) {
-            if (!picked.length || item.pos - picked[picked.length - 1].pos >= Math.floor(minGap * 0.55) || item.prio === 99) {
-              picked.push(item);
-            }
-          }
-        }
-        // 若仍超過 maxDisplay，等距稀疏抽樣（保留首尾）
-        if (picked.length > maxDisplay) {
-          const thinned = [];
-          for (let i = 0; i < maxDisplay; i++) {
-            const idx = Math.round((i * (picked.length - 1)) / (maxDisplay - 1));
-            thinned.push(picked[idx]);
-          }
-          sorted = thinned;
-        } else if (picked.length < 10 && sorted.length > picked.length) {
-          // 若編章太少而節較多，適度補入節起始條號
-          const filled = [];
-          for (const item of sorted) {
-            if (!filled.length || item.pos - filled[filled.length - 1].pos >= minGap || item.prio === 99) {
-              filled.push(item);
-            }
-          }
-          sorted = filled.slice(0, maxDisplay);
-        } else {
-          sorted = picked;
-        }
-      }
-
       const seenNums = new Set();
-      milestones = sorted
+      milestones = Array.from(candidatesMap.values())
+        .sort((a, b) => a.pos - b.pos)
         .filter((item) => {
           if (!item.num || seenNums.has(item.num)) return false;
           seenNums.add(item.num);
@@ -1445,11 +1469,12 @@
         })
         .map((item) => ({
           num: item.num,
+          prio: item.prio,
           label: `${shortArtTag(item.artNo)} · ${item.label}`,
           articleNo: item.artNo
         }));
     } else {
-      // 無章節之短法規（如國家賠償法 17 條、憲法增修條文 12 條）：只呈現約 4-6 個代表條號，不顯示所有條號
+      // 無章節之短法規（如國家賠償法 17 條、憲法增修條文 12 條）
       const count = Math.min(6, Math.max(3, Math.ceil(onlyArts.length / 4)));
       const seenNums = new Set();
       for (let i = 0; i < count; i++) {
@@ -1460,6 +1485,7 @@
           seenNums.add(num);
           milestones.push({
             num,
+            prio: i === 0 || i === count - 1 ? 99 : 2,
             label: art.no,
             articleNo: art.no
           });
@@ -1468,16 +1494,9 @@
     }
 
     state.railMilestones = milestones;
+    state.visibleRailMilestones = [];
     if (milestones.length >= 2) {
-      dom.chapterRail.innerHTML =
-        '<div class="rail-track"><div id="chapter-rail-thumb" class="rail-thumb"></div></div>' +
-        milestones
-          .map(
-            (m, i) =>
-              `<div class="rail-num" data-rail-idx="${i}">${TwLawParser.escapeHtml(m.num)}</div>` +
-              (i < milestones.length - 1 ? '<div class="rail-dot">•</div>' : '')
-          )
-          .join('');
+      dom.chapterRail.innerHTML = '<div class="rail-track"><div id="chapter-rail-thumb" class="rail-thumb"></div></div>';
       dom.chapterRail.classList.remove('hidden');
       dom.viewWorkspace.classList.add('has-rail');
       syncRailTopVar();
@@ -1485,6 +1504,53 @@
       dom.chapterRail.classList.add('hidden');
       dom.viewWorkspace.classList.remove('has-rail');
     }
+  }
+
+  function layoutChapterRailMilestones() {
+    if (!dom.chapterRail || dom.chapterRail.classList.contains('hidden') || state.railMilestones.length < 2) return;
+    const cards = dom.viewWorkspace.querySelectorAll('article.article-card[data-article-no]');
+    if (cards.length < 2) return;
+
+    const firstTop = getMainElementOffsetTop(cards[0]);
+    const lastTop = getMainElementOffsetTop(cards[cards.length - 1]);
+    const span = Math.max(1, lastTop - firstTop);
+    const maxScroll = Math.max(1, getMaxMainScrollTop());
+    state.railBounds = { firstTop, span, maxScroll };
+
+    const railRect = dom.chapterRail.getBoundingClientRect();
+    const trackHeight = Math.max(120, (railRect.height || 500) - 20);
+    const minGapPx = 22;
+
+    const measured = [];
+    for (const m of state.railMilestones) {
+      const el = m.articleNo
+        ? dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(m.articleNo)}"]`)
+        : null;
+      if (!el) continue;
+      const elTop = getMainElementOffsetTop(el);
+      const ratio = Math.min(1, Math.max(0, (elTop - firstTop) / span));
+      measured.push({ ...m, ratio, yPx: ratio * trackHeight });
+    }
+    if (!measured.length) return;
+
+    const prioritized = [...measured].sort((a, b) => (b.prio || 0) - (a.prio || 0) || a.ratio - b.ratio);
+    const kept = [];
+    for (const cand of prioritized) {
+      if (kept.every((k) => Math.abs(k.yPx - cand.yPx) >= minGapPx)) {
+        kept.push(cand);
+      }
+    }
+    kept.sort((a, b) => a.ratio - b.ratio);
+    state.visibleRailMilestones = kept;
+
+    dom.chapterRail.innerHTML =
+      '<div class="rail-track"><div id="chapter-rail-thumb" class="rail-thumb"></div></div>' +
+      kept
+        .map(
+          (m, i) =>
+            `<div class="rail-num" data-rail-idx="${i}" data-ratio="${m.ratio.toFixed(5)}" style="top:calc(10px + (100% - 20px) * ${m.ratio.toFixed(5)});">${TwLawParser.escapeHtml(m.num)}</div>`
+        )
+        .join('');
   }
 
   function updateStickyHeaderAndRailOnScroll() {
@@ -1514,28 +1580,31 @@
     }
     syncRailTopVar();
 
-    // 同步右側條號進度條滑軌與刻度高亮
+    // 同步右側條號進度條滑塊與依比例對齊之刻度高亮
     if (state.railMilestones.length >= 2) {
+      const maxScroll = Math.max(1, getMaxMainScrollTop());
+      const progress = Math.min(1, Math.max(0, scrollTop / maxScroll));
       const thumbEl = document.getElementById('chapter-rail-thumb');
       if (thumbEl) {
-        const maxScroll = Math.max(1, getMaxMainScrollTop());
-        const progress = Math.min(1, Math.max(0, scrollTop / maxScroll));
         thumbEl.style.top = `${progress * 100}%`;
       }
 
-      let activeIdx = 0;
-      for (let i = 0; i < state.railMilestones.length; i++) {
-        const m = state.railMilestones[i];
-        const el = m.articleNo
-          ? dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(m.articleNo)}"]`)
-          : null;
-        if (el && getMainElementOffsetTop(el) - 28 <= scrollTop) {
-          activeIdx = i;
-        }
+      const nodes = dom.chapterRail.querySelectorAll('.rail-num');
+      if (nodes.length > 0) {
+        let activeIdx = 0;
+        let bestDist = Infinity;
+        nodes.forEach((node, i) => {
+          const r = parseFloat(node.dataset.ratio || '0');
+          const dist = Math.abs(r - progress);
+          if (dist < bestDist) {
+            bestDist = dist;
+            activeIdx = i;
+          }
+        });
+        nodes.forEach((node, i) => {
+          node.classList.toggle('active', i === activeIdx);
+        });
       }
-      dom.chapterRail.querySelectorAll('.rail-num').forEach((node, i) => {
-        node.classList.toggle('active', i === activeIdx);
-      });
     }
   }
 
@@ -1677,6 +1746,7 @@
 
     requestAnimationFrame(() => {
       syncRailTopVar();
+      layoutChapterRailMilestones();
       if (flashArticleNo) {
         const targetEl = dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(flashArticleNo)}"]`);
         if (targetEl) {
@@ -1723,20 +1793,23 @@
     const scrubToRailClientY = (clientY) => {
       const rect = dom.chapterRail.getBoundingClientRect();
       if (rect.height <= 0 || !state.railMilestones.length) return;
-      const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+      const trackTop = rect.top + 10;
+      const trackHeight = Math.max(1, rect.height - 20);
+      const ratio = Math.min(1, Math.max(0, (clientY - trackTop) / trackHeight));
       const maxScroll = getMaxMainScrollTop();
       const targetScroll = ratio * maxScroll;
 
       setMainScrollTop(targetScroll, false);
       updateStickyHeaderAndRailOnScroll();
 
-      // 依目前捲動位置精準取得最接近的條號與章節名作為浮動提示
+      // 依線性比例對應視圖條文位置，使氣泡提示與滑塊位置一致
+      const bounds = state.railBounds || { firstTop: 0, span: maxScroll, maxScroll };
+      const probeY = bounds.firstTop + ratio * bounds.span + 24;
       const cards = dom.viewWorkspace.querySelectorAll('article.article-card[data-article-no]');
       let currentArtNo = '';
       if (cards.length > 0) {
         let lo = 0;
         let hi = cards.length - 1;
-        const probeY = targetScroll + 48;
         while (lo <= hi) {
           const mid = (lo + hi) >> 1;
           const cardTop = getMainElementOffsetTop(cards[mid]);
@@ -1772,6 +1845,8 @@
 
     dom.chapterRail.addEventListener('pointerdown', (e) => {
       dragging = true;
+      state.railDragging = true;
+      dom.chapterRail.classList.add('is-dragging');
       dom.chapterRail.setPointerCapture?.(e.pointerId);
       scrubToRailClientY(e.clientY);
     });
@@ -1784,6 +1859,8 @@
     const endRailDrag = () => {
       if (!dragging) return;
       dragging = false;
+      state.railDragging = false;
+      dom.chapterRail.classList.remove('is-dragging');
       saveActiveTabScroll();
       scheduleHideBubble();
     };
@@ -3061,11 +3138,12 @@
     let lockedAxis = null;
     let swipeTabs = [];
     let currentIndex = -1;
+    let animating = false;
 
     dom.viewWorkspace.addEventListener(
       'touchstart',
       (e) => {
-        if (e.touches.length !== 1) return;
+        if (animating || e.touches.length !== 1) return;
         if (state.section !== 'laws' && state.section !== 'interps') return;
         if (getActiveModalOverlay() || !dom.searchDrawer.classList.contains('hidden')) return;
         if (e.target.closest('#chapter-rail, #workspace-tabs-bar, input, textarea, button, a')) return;
@@ -3096,15 +3174,16 @@
         const dy = e.touches[0].clientY - startY;
 
         if (!lockedAxis) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
           const sel = window.getSelection();
-          if ((sel && !sel.isCollapsed) || Math.abs(dy) >= Math.abs(dx) * 0.85) {
+          if ((sel && !sel.isCollapsed) || Math.abs(dy) >= Math.abs(dx) * 0.8) {
             lockedAxis = 'y';
             return;
           }
-          if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (Math.abs(dx) > Math.abs(dy) * 1.25) {
             lockedAxis = 'x';
             dom.viewWorkspace.style.transition = 'none';
+            dom.viewWorkspace.style.willChange = 'transform, opacity';
           } else {
             lockedAxis = 'y';
             return;
@@ -3114,8 +3193,10 @@
         if (lockedAxis === 'x') {
           const canPrev = dx > 0 && currentIndex > 0;
           const canNext = dx < 0 && currentIndex < swipeTabs.length - 1;
-          const offset = canPrev || canNext ? Math.max(-56, Math.min(56, dx * 0.35)) : Math.max(-18, Math.min(18, dx * 0.12));
-          dom.viewWorkspace.style.transform = `translateX(${offset}px)`;
+          const offset = canPrev || canNext ? Math.max(-180, Math.min(180, dx * 0.62)) : Math.max(-28, Math.min(28, dx * 0.16));
+          const fade = Math.max(0.55, 1 - Math.abs(offset) / 420);
+          dom.viewWorkspace.style.transform = `translate3d(${offset}px, 0, 0)`;
+          dom.viewWorkspace.style.opacity = String(fade);
         }
       },
       { passive: true }
@@ -3134,25 +3215,64 @@
       swipeTabs = [];
       currentIndex = -1;
 
-      dom.viewWorkspace.style.transition = '';
-      dom.viewWorkspace.style.transform = '';
-
-      if (!wasHorizontal) return;
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed) return;
-
-      const triggered = Math.abs(dx) >= 64 || (Math.abs(dx) >= 36 && elapsed < 260);
-      if (!triggered) return;
-
-      if (dx > 0 && idxSnapshot > 0) {
-        switchToTab(tabsSnapshot[idxSnapshot - 1].id);
-      } else if (dx < 0 && idxSnapshot < tabsSnapshot.length - 1) {
-        switchToTab(tabsSnapshot[idxSnapshot + 1].id);
+      if (!wasHorizontal) {
+        dom.viewWorkspace.style.transition = '';
+        dom.viewWorkspace.style.transform = '';
+        dom.viewWorkspace.style.opacity = '';
+        dom.viewWorkspace.style.willChange = '';
+        return;
       }
-      requestAnimationFrame(() => {
-        const activeEl = dom.workspaceTabsScroll.querySelector(`[data-tab-id="${state.activeTabId}"]`);
-        if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-      });
+
+      const sel = window.getSelection();
+      const canPrev = dx > 0 && idxSnapshot > 0;
+      const canNext = dx < 0 && idxSnapshot < tabsSnapshot.length - 1;
+      const triggered = (!sel || sel.isCollapsed) && (canPrev || canNext) && (Math.abs(dx) >= 54 || (Math.abs(dx) >= 32 && elapsed < 260));
+
+      if (!triggered) {
+        dom.viewWorkspace.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease';
+        dom.viewWorkspace.style.transform = 'translate3d(0, 0, 0)';
+        dom.viewWorkspace.style.opacity = '1';
+        setTimeout(() => {
+          dom.viewWorkspace.style.transition = '';
+          dom.viewWorkspace.style.transform = '';
+          dom.viewWorkspace.style.opacity = '';
+          dom.viewWorkspace.style.willChange = '';
+        }, 230);
+        return;
+      }
+
+      animating = true;
+      const targetTab = canPrev ? tabsSnapshot[idxSnapshot - 1] : tabsSnapshot[idxSnapshot + 1];
+      const exitX = canPrev ? '38%' : '-38%';
+      const enterX = canPrev ? '-28px' : '28px';
+
+      dom.viewWorkspace.style.transition = 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease';
+      dom.viewWorkspace.style.transform = `translate3d(${exitX}, 0, 0)`;
+      dom.viewWorkspace.style.opacity = '0';
+
+      setTimeout(() => {
+        switchToTab(targetTab.id);
+        dom.viewWorkspace.style.transition = 'none';
+        dom.viewWorkspace.style.transform = `translate3d(${enterX}, 0, 0)`;
+        dom.viewWorkspace.style.opacity = '0.35';
+        void dom.viewWorkspace.offsetWidth;
+        dom.viewWorkspace.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease';
+        dom.viewWorkspace.style.transform = 'translate3d(0, 0, 0)';
+        dom.viewWorkspace.style.opacity = '1';
+
+        requestAnimationFrame(() => {
+          const activeEl = dom.workspaceTabsScroll.querySelector(`[data-tab-id="${state.activeTabId}"]`);
+          if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        });
+
+        setTimeout(() => {
+          dom.viewWorkspace.style.transition = '';
+          dom.viewWorkspace.style.transform = '';
+          dom.viewWorkspace.style.opacity = '';
+          dom.viewWorkspace.style.willChange = '';
+          animating = false;
+        }, 250);
+      }, 135);
     };
 
     dom.viewWorkspace.addEventListener('touchend', endSwipe, { passive: true });
@@ -3164,6 +3284,7 @@
     if (dom.topHeader) {
       dom.topHeader.addEventListener('click', (e) => {
         if (e.target.closest('button, a')) return;
+        setCompactChrome(false);
         setMainScrollTop(0, true);
       });
     }
@@ -3680,16 +3801,23 @@
       showToast('已移除書籤');
     });
 
-    // 即時更新固定章節表頭、右側滑動進度軌道與記憶滾動位置
+    // 即時更新固定章節表頭、捲動方向收合頂底列、右側滑動進度軌道與記憶滾動位置
     let scrollSaveTimer = null;
     const handleWorkspaceScroll = () => {
       hideHighlightPopover();
+      updateScrollDirectionChrome();
       updateStickyHeaderAndRailOnScroll();
       clearTimeout(scrollSaveTimer);
       scrollSaveTimer = setTimeout(saveActiveTabScroll, 120);
     };
     dom.viewWorkspace.addEventListener('scroll', handleWorkspaceScroll, { passive: true });
+    dom.viewBookmarks.addEventListener('scroll', updateScrollDirectionChrome, { passive: true });
+    dom.viewExtra.addEventListener('scroll', updateScrollDirectionChrome, { passive: true });
     window.addEventListener('scroll', handleWorkspaceScroll, { passive: true });
+    window.addEventListener('resize', () => {
+      syncRailTopVar();
+      layoutChapterRailMilestones();
+    });
 
     // 適配 iOS 主畫面獨立 App 高度（消除底部空白）與虛擬鍵盤開關時的可視高度
     if (dom.appShell) {
