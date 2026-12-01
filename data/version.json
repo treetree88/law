@@ -1,26 +1,27 @@
 {
-  "version": "26.2.2",
-  "updated_at_utc": "2026-11-30T16:45:00.000000Z",
-  "updated_at_taipei": "2026-12-01T00:45:00.000000+08:00",
+  "version": "26.3.0",
+  "updated_at_utc": "2026-12-01T16:35:10.372991Z",
+  "updated_at_taipei": "2026-12-02T00:35:10.372991+08:00",
   "law_dataset_update_date": "2026/11/20 上午 12:00:00",
   "counts": {
-    "total_laws": 1351,
-    "active_laws": 1029,
-    "abandoned_laws": 322,
+    "total_laws": 11809,
+    "active_laws": 8283,
+    "abandoned_laws": 3526,
     "core_laws": 15,
-    "extra_laws": 1336,
+    "extra_laws": 11794,
     "shizi": 813,
     "xianpan": 59,
     "total_interpretations": 872
   },
   "sources": {
     "laws": "https://law.moj.gov.tw/api/Ch/Law/json",
-    "shizi": "kong0107/jyi (mirror)",
+    "orders": "https://law.moj.gov.tw/api/Ch/Order/json",
+    "shizi": "local-cache",
     "xianpan": "kong0107/cons.judicial (mirror)"
   },
   "checksums": {
-    "core_laws.json": "b4b88a794296e91ff5edb7b828e4010c7c1730e3c626472425347696700bf9d0",
-    "law_index.json": "fc4424b27182468fe36e14968ae4ad8824301b19408f0537cbb869f13194d609",
-    "interpretations.json": "bc1f5ad68dfe82614d61684ccb9c4d97478ae99628ab7c1edec094966e6c3c02"
+    "core_laws.json": "bf19bb523fd54c9d9b76e14441cf99a4e199ad37c66def1d5cea2d6fffb09814",
+    "law_index.json": "24ae15818471df9d1eb2406d546ebc888418907c054d9bc2467c3892267d7fd9",
+    "interpretations.json": "3141c564a46ec9ab28d38576e45805a5bcb91ac4e65157d6c78697548044bffe"
   }
 }

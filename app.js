@@ -71,6 +71,8 @@
 
   const dom = {
     appShell: document.querySelector('.app-shell'),
+    chromeTop: document.getElementById('app-chrome-top'),
+    bottomChrome: document.getElementById('bottom-chrome'),
     topHeader: document.getElementById('top-header'),
     mainViewport: document.getElementById('main-viewport'),
     versionBadge: document.getElementById('version-badge'),
@@ -567,10 +569,70 @@
     return state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
   }
 
+  function isWindowScrollMode() {
+    return !document.documentElement.classList.contains('is-standalone');
+  }
+
+  function getActiveScrollElement() {
+    if (state.section === 'bookmarks') return dom.viewBookmarks;
+    if (state.section === 'extra') return dom.viewExtra;
+    return dom.viewWorkspace;
+  }
+
+  function getMainScrollTop() {
+    if (isWindowScrollMode()) {
+      return window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+    }
+    return dom.viewWorkspace.scrollTop || 0;
+  }
+
+  function setMainScrollTop(top, smooth = false) {
+    const y = Math.max(0, top || 0);
+    if (isWindowScrollMode()) {
+      window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'auto' });
+    } else {
+      const el = getActiveScrollElement();
+      if (el && typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'auto' });
+      } else if (el) {
+        el.scrollTop = y;
+      }
+    }
+  }
+
+  function getMaxMainScrollTop() {
+    if (isWindowScrollMode()) {
+      return Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+    }
+    return Math.max(0, (dom.viewWorkspace.scrollHeight || 0) - (dom.viewWorkspace.clientHeight || 0));
+  }
+
+  function getChromeTopHeight() {
+    return dom.chromeTop ? dom.chromeTop.getBoundingClientRect().height : 0;
+  }
+
+  function getMainElementOffsetTop(el) {
+    if (!el) return 0;
+    if (isWindowScrollMode()) {
+      return el.getBoundingClientRect().top + getMainScrollTop() - getChromeTopHeight();
+    }
+    return el.offsetTop;
+  }
+
+  function syncRailTopVar() {
+    if (!dom.chapterRail) return;
+    if (isWindowScrollMode()) {
+      const topPx = Math.round(getChromeTopHeight() + 6);
+      dom.chapterRail.style.setProperty('--rail-top', `${topPx}px`);
+    } else {
+      dom.chapterRail.style.removeProperty('--rail-top');
+    }
+  }
+
   function saveActiveTabScroll() {
     const tab = getActiveTab();
     if (tab && (state.section === 'laws' || state.section === 'interps')) {
-      tab.scrollTop = dom.viewWorkspace.scrollTop;
+      tab.scrollTop = getMainScrollTop();
       persistTabs();
     }
   }
@@ -984,6 +1046,19 @@
   function switchSection(section) {
     saveActiveTabScroll();
     hideHighlightPopover();
+
+    // 再次點擊下方「法規查詢」或「釋字/憲判」即回到該區首頁（若已在首頁則捲動至頂端）
+    if (section === state.section && (section === 'laws' || section === 'interps')) {
+      const homeId = section === 'interps' ? 'tab_interp_home' : 'tab_home';
+      const active = getActiveTab();
+      if (!active || active.id !== homeId) {
+        switchToTab(homeId);
+      } else {
+        setMainScrollTop(0, true);
+      }
+      return;
+    }
+
     state.section = section;
     updateBottomTabBarUI();
 
@@ -1012,6 +1087,7 @@
       renderWorkspaceTabsStrip();
       if (section === 'bookmarks') renderBookmarksView();
       if (section === 'extra') renderExtraLawsView();
+      setMainScrollTop(0, false);
     }
   }
 
@@ -1209,7 +1285,7 @@
       }
     `;
     requestAnimationFrame(() => {
-      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+      setMainScrollTop(tab.scrollTop || 0, false);
     });
   }
 
@@ -1393,15 +1469,18 @@
 
     state.railMilestones = milestones;
     if (milestones.length >= 2) {
-      dom.chapterRail.innerHTML = milestones
-        .map(
-          (m, i) =>
-            `<div class="rail-num" data-rail-idx="${i}">${TwLawParser.escapeHtml(m.num)}</div>` +
-            (i < milestones.length - 1 ? '<div class="rail-dot">•</div>' : '')
-        )
-        .join('');
+      dom.chapterRail.innerHTML =
+        '<div class="rail-track"><div id="chapter-rail-thumb" class="rail-thumb"></div></div>' +
+        milestones
+          .map(
+            (m, i) =>
+              `<div class="rail-num" data-rail-idx="${i}">${TwLawParser.escapeHtml(m.num)}</div>` +
+              (i < milestones.length - 1 ? '<div class="rail-dot">•</div>' : '')
+          )
+          .join('');
       dom.chapterRail.classList.remove('hidden');
       dom.viewWorkspace.classList.add('has-rail');
+      syncRailTopVar();
     } else {
       dom.chapterRail.classList.add('hidden');
       dom.viewWorkspace.classList.remove('has-rail');
@@ -1414,12 +1493,12 @@
       return;
     }
 
-    const scrollTop = dom.viewWorkspace.scrollTop;
+    const scrollTop = getMainScrollTop();
     const chapEls = dom.viewWorkspace.querySelectorAll('.chapter-heading[data-crumb]');
     if (chapEls.length > 0) {
       let currentEl = chapEls[0];
       for (const el of chapEls) {
-        if (el.offsetTop - 16 <= scrollTop) {
+        if (getMainElementOffsetTop(el) - 16 <= scrollTop) {
           currentEl = el;
         } else {
           break;
@@ -1433,16 +1512,24 @@
     } else {
       dom.stickyChapterBar.classList.add('hidden');
     }
+    syncRailTopVar();
 
-    // 同步右側條號數字進度條高亮
+    // 同步右側條號進度條滑軌與刻度高亮
     if (state.railMilestones.length >= 2) {
+      const thumbEl = document.getElementById('chapter-rail-thumb');
+      if (thumbEl) {
+        const maxScroll = Math.max(1, getMaxMainScrollTop());
+        const progress = Math.min(1, Math.max(0, scrollTop / maxScroll));
+        thumbEl.style.top = `${progress * 100}%`;
+      }
+
       let activeIdx = 0;
       for (let i = 0; i < state.railMilestones.length; i++) {
         const m = state.railMilestones[i];
         const el = m.articleNo
           ? dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(m.articleNo)}"]`)
           : null;
-        if (el && el.offsetTop - 28 <= scrollTop) {
+        if (el && getMainElementOffsetTop(el) - 28 <= scrollTop) {
           activeIdx = i;
         }
       }
@@ -1557,12 +1644,20 @@
         <article class="article-card" data-article-no="${TwLawParser.escapeHtml(no)}">
           <div class="article-header">
             <span class="article-no">${TwLawParser.escapeHtml(no)}</span>
-            <button class="bookmark-btn ${bm ? 'saved' : ''}" type="button"
-              data-bm-action="law"
-              data-pcode="${TwLawParser.escapeHtml(law.pcode)}"
-              data-article-no="${TwLawParser.escapeHtml(no)}">
-              ${bm ? '★ 已存書籤' : '☆ 書籤'}
-            </button>
+            <div class="article-header-actions">
+              <button class="copy-art-btn" type="button"
+                data-copy-art="law"
+                data-pcode="${TwLawParser.escapeHtml(law.pcode)}"
+                data-article-no="${TwLawParser.escapeHtml(no)}"
+                data-label="複製"
+                aria-label="複製本條"></button>
+              <button class="bookmark-btn ${bm ? 'saved' : ''}" type="button"
+                data-bm-action="law"
+                data-pcode="${TwLawParser.escapeHtml(law.pcode)}"
+                data-article-no="${TwLawParser.escapeHtml(no)}"
+                data-label="${bm ? '★ 已存書籤' : '☆ 書籤'}"
+                aria-label="${bm ? '編輯書籤或筆記' : '加入書籤'}"></button>
+            </div>
           </div>
           <div class="article-body" data-hl-key="${TwLawParser.escapeHtml(bmId)}" data-hl-label="${TwLawParser.escapeHtml(law.name + ' ' + no)}">${linkedHtml}</div>
           ${
@@ -1581,16 +1676,21 @@
     applyAllHighlightsInContainer(dom.viewWorkspace);
 
     requestAnimationFrame(() => {
+      syncRailTopVar();
       if (flashArticleNo) {
         const targetEl = dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(flashArticleNo)}"]`);
         if (targetEl) {
-          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (isWindowScrollMode()) {
+            setMainScrollTop(Math.max(0, getMainElementOffsetTop(targetEl) - 18), true);
+          } else {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
           targetEl.classList.add('flash');
           setTimeout(() => targetEl.classList.remove('flash'), 1800);
           setTimeout(() => {
             updateStickyHeaderAndRailOnScroll();
             saveActiveTabScroll();
-          }, 180);
+          }, 220);
           return;
         } else {
           showToast(`「${law.name}」找不到 ${flashArticleNo}`);
@@ -1599,45 +1699,68 @@
       if ((!tab.scrollTop || tab.scrollTop === 0) && tab.activeArticleNo) {
         const restoreEl = dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(tab.activeArticleNo)}"]`);
         if (restoreEl) {
-          restoreEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+          if (isWindowScrollMode()) {
+            setMainScrollTop(Math.max(0, getMainElementOffsetTop(restoreEl) - 18), false);
+          } else {
+            restoreEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+          }
           updateStickyHeaderAndRailOnScroll();
           return;
         }
       }
-      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+      setMainScrollTop(tab.scrollTop || 0, false);
       updateStickyHeaderAndRailOnScroll();
     });
   }
 
   // =========================================================================
-  // 右側數字進度／編章節條交互邏輯
+  // 右側連續滑動式法條進度條／編章節交互邏輯
   // =========================================================================
   function setupChapterRail() {
     let bubbleTimer = null;
     let dragging = false;
 
-    const jumpToRailClientY = (clientY) => {
+    const scrubToRailClientY = (clientY) => {
       const rect = dom.chapterRail.getBoundingClientRect();
       if (rect.height <= 0 || !state.railMilestones.length) return;
       const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-      const idx = Math.min(state.railMilestones.length - 1, Math.floor(ratio * state.railMilestones.length));
-      const item = state.railMilestones[idx];
-      if (!item) return;
+      const maxScroll = getMaxMainScrollTop();
+      const targetScroll = ratio * maxScroll;
 
-      const targetEl = item.domId
-        ? document.getElementById(item.domId)
-        : dom.viewWorkspace.querySelector(`article.article-card[data-article-no="${CSS.escape(item.articleNo)}"]`);
+      setMainScrollTop(targetScroll, false);
+      updateStickyHeaderAndRailOnScroll();
 
-      if (targetEl) {
-        dom.viewWorkspace.scrollTop = Math.max(0, targetEl.offsetTop - 8);
-        updateStickyHeaderAndRailOnScroll();
+      // 依目前捲動位置精準取得最接近的條號與章節名作為浮動提示
+      const cards = dom.viewWorkspace.querySelectorAll('article.article-card[data-article-no]');
+      let currentArtNo = '';
+      if (cards.length > 0) {
+        let lo = 0;
+        let hi = cards.length - 1;
+        const probeY = targetScroll + 48;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const cardTop = getMainElementOffsetTop(cards[mid]);
+          if (cardTop <= probeY) {
+            currentArtNo = cards[mid].dataset.articleNo || '';
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        if (!currentArtNo) currentArtNo = cards[0].dataset.articleNo || '';
       }
 
-      const nodes = dom.chapterRail.querySelectorAll('.rail-num');
-      nodes.forEach((n, i) => n.classList.toggle('active', i === idx));
+      const chapNameEl = dom.stickyChapterBar?.querySelector('.sticky-chap-name');
+      const chapText = !dom.stickyChapterBar.classList.contains('hidden') && chapNameEl ? chapNameEl.textContent : '';
+      dom.chapterRailBubble.textContent = chapText && currentArtNo ? `${currentArtNo} · ${chapText}` : currentArtNo || state.railMilestones[0].label;
 
-      dom.chapterRailBubble.textContent = item.label;
-      dom.chapterRailBubble.style.top = `${Math.min(rect.bottom - 38, Math.max(rect.top, clientY - 16)) - dom.viewWorkspace.getBoundingClientRect().top + 38}px`;
+      if (isWindowScrollMode()) {
+        const clampedTop = Math.min(rect.bottom - 38, Math.max(rect.top, clientY - 18));
+        dom.chapterRailBubble.style.top = `${clampedTop}px`;
+      } else {
+        const clampedTop = Math.min(rect.bottom - 38, Math.max(rect.top, clientY - 16)) - dom.mainViewport.getBoundingClientRect().top;
+        dom.chapterRailBubble.style.top = `${Math.max(8, clampedTop)}px`;
+      }
       dom.chapterRailBubble.classList.remove('hidden');
       clearTimeout(bubbleTimer);
     };
@@ -1650,12 +1773,12 @@
     dom.chapterRail.addEventListener('pointerdown', (e) => {
       dragging = true;
       dom.chapterRail.setPointerCapture?.(e.pointerId);
-      jumpToRailClientY(e.clientY);
+      scrubToRailClientY(e.clientY);
     });
 
     dom.chapterRail.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      jumpToRailClientY(e.clientY);
+      scrubToRailClientY(e.clientY);
     });
 
     const endRailDrag = () => {
@@ -1789,7 +1912,7 @@
 
     updateInterpListBody(tab);
     requestAnimationFrame(() => {
-      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+      setMainScrollTop(tab.scrollTop || 0, false);
     });
   }
 
@@ -1816,9 +1939,9 @@
           <h2 class="reader-title">${TwLawParser.escapeHtml(item.case_no)}</h2>
           <button class="bookmark-btn ${bm ? 'saved' : ''}" type="button"
             data-bm-action="interp"
-            data-interp-id="${TwLawParser.escapeHtml(item.id)}">
-            ${bm ? '★ 已存書籤' : '☆ 書籤'}
-          </button>
+            data-interp-id="${TwLawParser.escapeHtml(item.id)}"
+            data-label="${bm ? '★ 已存書籤' : '☆ 書籤'}"
+            aria-label="${bm ? '編輯書籤或筆記' : '加入書籤'}"></button>
         </div>
         <div class="reader-subcontrols" style="justify-content:space-between;">
           <span class="badge gold">${TwLawParser.escapeHtml(item.type)}</span>
@@ -1853,7 +1976,7 @@
     applyAllHighlightsInContainer(dom.viewWorkspace);
 
     requestAnimationFrame(() => {
-      dom.viewWorkspace.scrollTop = tab.scrollTop || 0;
+      setMainScrollTop(tab.scrollTop || 0, false);
     });
   }
 
@@ -2178,7 +2301,7 @@
           </div>
           <input id="extra-search-input" class="inline-filter-input" type="search"
             value="${TwLawParser.escapeHtml(state.extraSearch)}"
-            placeholder="搜尋冷門法規名稱或主管機關（如：勞動基準、消費者保護）..." />
+            placeholder="搜尋冷門法規或施行細則名稱（如：勞動基準法施行細則、消費者保護）..." />
         </div>
         <div id="extra-list-body"></div>
       `;
@@ -2895,18 +3018,153 @@
   // =========================================================================
   // 事件綁定
   // =========================================================================
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+
+  async function copyLawArticleToClipboard(pcode, articleNo) {
+    const law = state.lawsByPcode.get(pcode);
+    const art = (law?.articles || []).find((a) => a.type === 'A' && a.no === articleNo);
+    if (!law || !art) return;
+    const cleanBody = (art.content || '')
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join('\n');
+    const fullText = `${law.name} ${art.no}\n${cleanBody}`;
+    const ok = await copyTextToClipboard(fullText);
+    showToast(ok ? `已複製 ${law.name} ${art.no}` : '複製失敗，請手動選取複製');
+  }
+
+  function setupHorizontalTabSwipe() {
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let lockedAxis = null;
+    let swipeTabs = [];
+    let currentIndex = -1;
+
+    dom.viewWorkspace.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length !== 1) return;
+        if (state.section !== 'laws' && state.section !== 'interps') return;
+        if (getActiveModalOverlay() || !dom.searchDrawer.classList.contains('hidden')) return;
+        if (e.target.closest('#chapter-rail, #workspace-tabs-bar, input, textarea, button, a')) return;
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed) return;
+
+        const currentKind = state.section === 'interps' ? 'interps' : 'laws';
+        const pinnedId = currentKind === 'interps' ? 'tab_interp_home' : 'tab_home';
+        const pinnedTab = state.tabs.find((t) => t.id === pinnedId);
+        const others = state.tabs.filter((t) => t.kind === currentKind && t.id !== pinnedId);
+        swipeTabs = [...(pinnedTab ? [pinnedTab] : []), ...others];
+        currentIndex = swipeTabs.findIndex((t) => t.id === state.activeTabId);
+        if (swipeTabs.length <= 1 || currentIndex === -1) return;
+
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startTime = Date.now();
+        lockedAxis = null;
+      },
+      { passive: true }
+    );
+
+    dom.viewWorkspace.addEventListener(
+      'touchmove',
+      (e) => {
+        if (currentIndex === -1 || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+
+        if (!lockedAxis) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+          const sel = window.getSelection();
+          if ((sel && !sel.isCollapsed) || Math.abs(dy) >= Math.abs(dx) * 0.85) {
+            lockedAxis = 'y';
+            return;
+          }
+          if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+            lockedAxis = 'x';
+            dom.viewWorkspace.style.transition = 'none';
+          } else {
+            lockedAxis = 'y';
+            return;
+          }
+        }
+
+        if (lockedAxis === 'x') {
+          const canPrev = dx > 0 && currentIndex > 0;
+          const canNext = dx < 0 && currentIndex < swipeTabs.length - 1;
+          const offset = canPrev || canNext ? Math.max(-56, Math.min(56, dx * 0.35)) : Math.max(-18, Math.min(18, dx * 0.12));
+          dom.viewWorkspace.style.transform = `translateX(${offset}px)`;
+        }
+      },
+      { passive: true }
+    );
+
+    const endSwipe = (e) => {
+      if (currentIndex === -1) return;
+      const wasHorizontal = lockedAxis === 'x';
+      const touch = e.changedTouches && e.changedTouches[0];
+      const dx = touch ? touch.clientX - startX : 0;
+      const elapsed = Date.now() - startTime;
+      const tabsSnapshot = swipeTabs;
+      const idxSnapshot = currentIndex;
+
+      lockedAxis = null;
+      swipeTabs = [];
+      currentIndex = -1;
+
+      dom.viewWorkspace.style.transition = '';
+      dom.viewWorkspace.style.transform = '';
+
+      if (!wasHorizontal) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+
+      const triggered = Math.abs(dx) >= 64 || (Math.abs(dx) >= 36 && elapsed < 260);
+      if (!triggered) return;
+
+      if (dx > 0 && idxSnapshot > 0) {
+        switchToTab(tabsSnapshot[idxSnapshot - 1].id);
+      } else if (dx < 0 && idxSnapshot < tabsSnapshot.length - 1) {
+        switchToTab(tabsSnapshot[idxSnapshot + 1].id);
+      }
+      requestAnimationFrame(() => {
+        const activeEl = dom.workspaceTabsScroll.querySelector(`[data-tab-id="${state.activeTabId}"]`);
+        if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      });
+    };
+
+    dom.viewWorkspace.addEventListener('touchend', endSwipe, { passive: true });
+    dom.viewWorkspace.addEventListener('touchcancel', endSwipe, { passive: true });
+  }
+
   function bindEvents() {
     // 輕觸頂端標題列滑動回到最上方
     if (dom.topHeader) {
       dom.topHeader.addEventListener('click', (e) => {
         if (e.target.closest('button, a')) return;
-        const activeScrollEl =
-          state.section === 'bookmarks'
-            ? dom.viewBookmarks
-            : state.section === 'extra'
-            ? dom.viewExtra
-            : dom.viewWorkspace;
-        activeScrollEl?.scrollTo({ top: 0, behavior: 'smooth' });
+        setMainScrollTop(0, true);
       });
     }
 
@@ -2964,6 +3222,12 @@
         } else if (refLink.dataset.refType === 'law-multi') {
           await openLawMultiRefInSheet(refLink.dataset.pcode, refLink.dataset.lawName, refLink.dataset.articleNos, refLink.textContent);
         }
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-copy-art]');
+      if (copyBtn) {
+        await copyLawArticleToClipboard(copyBtn.dataset.pcode, copyBtn.dataset.articleNo);
         return;
       }
 
@@ -3179,6 +3443,22 @@
     setupSheetSwipeDismiss();
     setupChapterRail();
     setupHighlighter();
+    setupHorizontalTabSwipe();
+
+    dom.viewWorkspace.addEventListener('copy', (e) => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return;
+      const raw = sel.toString();
+      if (!raw) return;
+      const cleaned = raw
+        .replace(/\r\n/g, '\n')
+        .replace(/\n{2,}/g, '\n')
+        .replace(/^\s+|\s+$/g, '');
+      if (e.clipboardData) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', cleaned);
+      }
+    });
 
     dom.btnSheetClose.addEventListener('click', closeBottomSheet);
     dom.sheetOverlay.addEventListener('click', (e) => {
@@ -3196,7 +3476,7 @@
         const el = document.getElementById(chapJump.dataset.jumpChapId);
         closeBottomSheet();
         if (el) {
-          dom.viewWorkspace.scrollTop = Math.max(0, el.offsetTop - 8);
+          setMainScrollTop(Math.max(0, getMainElementOffsetTop(el) - 8), false);
           updateStickyHeaderAndRailOnScroll();
           saveActiveTabScroll();
         }
@@ -3400,18 +3680,16 @@
       showToast('已移除書籤');
     });
 
-    // 即時更新固定章節表頭、右側數字軌道與記憶滾動位置
+    // 即時更新固定章節表頭、右側滑動進度軌道與記憶滾動位置
     let scrollSaveTimer = null;
-    dom.viewWorkspace.addEventListener(
-      'scroll',
-      () => {
-        hideHighlightPopover();
-        updateStickyHeaderAndRailOnScroll();
-        clearTimeout(scrollSaveTimer);
-        scrollSaveTimer = setTimeout(saveActiveTabScroll, 120);
-      },
-      { passive: true }
-    );
+    const handleWorkspaceScroll = () => {
+      hideHighlightPopover();
+      updateStickyHeaderAndRailOnScroll();
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(saveActiveTabScroll, 120);
+    };
+    dom.viewWorkspace.addEventListener('scroll', handleWorkspaceScroll, { passive: true });
+    window.addEventListener('scroll', handleWorkspaceScroll, { passive: true });
 
     // 適配 iOS 主畫面獨立 App 高度（消除底部空白）與虛擬鍵盤開關時的可視高度
     if (dom.appShell) {

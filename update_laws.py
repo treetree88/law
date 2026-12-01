@@ -40,6 +40,7 @@ EXTRA_LAWS_DIR = DATA_DIR / "extra_laws"
 
 # 官方資料端點
 MOJ_LAW_JSON_ZIP_URL = "https://law.moj.gov.tw/api/Ch/Law/json"
+MOJ_ORDER_JSON_ZIP_URL = "https://law.moj.gov.tw/api/Ch/Order/json"
 CONS_BASE_URL = "https://cons.judicial.gov.tw"
 CONS_SHIZI_LIST_URL = f"{CONS_BASE_URL}/judcurrent.aspx?fid=2195"
 CONS_XIANPAN_LIST_URL = f"{CONS_BASE_URL}/judcurrentNew1.aspx?fid=38"
@@ -241,19 +242,32 @@ def normalize_law(raw_law: dict[str, Any], idx: int) -> dict[str, Any]:
     }
 
 
-def fetch_and_process_laws(now_iso: str) -> dict[str, Any]:
-    print("[1/3] 正在從全國法規資料庫下載最新法規資料集 (ChLaw.json)...")
-    zip_bytes = http_get(MOJ_LAW_JSON_ZIP_URL, timeout=60, retries=3)
+def _download_moj_zip_laws(url: str) -> tuple[str, list[dict[str, Any]]]:
+    zip_bytes = http_get(url, timeout=90, retries=3)
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         json_name = next((n for n in zf.namelist() if n.lower().endswith(".json")), None)
         if not json_name:
             raise RuntimeError(f"ZIP 檔中找不到 JSON 檔：{zf.namelist()}")
         raw_json = zf.read(json_name).decode("utf-8-sig")
-
     payload = json.loads(raw_json)
-    source_update_date = (payload.get("UpdateDate") or "").strip()
-    raw_laws: list[dict[str, Any]] = payload.get("Laws") or []
-    normalized_laws = [normalize_law(law, i) for i, law in enumerate(raw_laws, start=1)]
+    return (payload.get("UpdateDate") or "").strip(), (payload.get("Laws") or [])
+
+
+def fetch_and_process_laws(now_iso: str) -> dict[str, Any]:
+    print("[1/3] 正在從全國法規資料庫下載最新法律 (ChLaw.json) 與法規命令／施行細則 (ChOrder.json)...")
+    law_update_date, raw_statutes = _download_moj_zip_laws(MOJ_LAW_JSON_ZIP_URL)
+    order_update_date, raw_orders = _download_moj_zip_laws(MOJ_ORDER_JSON_ZIP_URL)
+    source_update_date = law_update_date or order_update_date
+
+    # 合併法律與命令（含施行細則、辦法、規則等），依 pcode 去重（法律優先）
+    seen_pcodes: set[str] = set()
+    normalized_laws: list[dict[str, Any]] = []
+    for i, law in enumerate([*raw_statutes, *raw_orders], start=1):
+        norm = normalize_law(law, i)
+        if norm["pcode"] in seen_pcodes:
+            continue
+        seen_pcodes.add(norm["pcode"])
+        normalized_laws.append(norm)
 
     # 依名稱建立索引以精準匹配核心 15 部法典（若有同名則優先採現行未廢止版本）
     by_name: dict[str, dict[str, Any]] = {}
@@ -675,13 +689,18 @@ def next_version_string() -> str:
     return "26.1.4"
 
 
-def write_version_file(now_dt: datetime, law_stats: dict[str, Any], interp_stats: dict[str, Any]) -> None:
+def write_version_file(
+    now_dt: datetime,
+    law_stats: dict[str, Any],
+    interp_stats: dict[str, Any],
+    version_override: str | None = None,
+) -> None:
     print("[3/3] 正在寫入版本與中繼資訊 (version.json)...")
     now_utc = now_dt.astimezone(timezone.utc)
     now_tpe = now_dt.astimezone(TZ_TAIPEI)
 
     version_doc = {
-        "version": next_version_string(),
+        "version": version_override.lstrip("vV") if version_override else next_version_string(),
         "updated_at_utc": now_utc.isoformat().replace("+00:00", "Z"),
         "updated_at_taipei": now_tpe.isoformat(),
         "law_dataset_update_date": law_stats["source_update_date"],
@@ -697,6 +716,7 @@ def write_version_file(now_dt: datetime, law_stats: dict[str, Any], interp_stats
         },
         "sources": {
             "laws": MOJ_LAW_JSON_ZIP_URL,
+            "orders": MOJ_ORDER_JSON_ZIP_URL,
             "shizi": interp_stats["shizi_source"],
             "xianpan": interp_stats["xianpan_source"],
         },
@@ -720,6 +740,11 @@ def main() -> int:
         action="store_true",
         help="忽略本地釋字/憲判字快取，強制重新完整抓取",
     )
+    parser.add_argument(
+        "--set-version",
+        default=None,
+        help="指定版本號（如 26.3.0），未指定則自動遞增最後一位",
+    )
     args = parser.parse_args()
 
     now_dt = datetime.now(TZ_TAIPEI)
@@ -727,7 +752,7 @@ def main() -> int:
 
     law_stats = fetch_and_process_laws(now_iso)
     interp_stats = fetch_and_process_interpretations(now_iso, full_refresh=args.full_refresh)
-    write_version_file(now_dt, law_stats, interp_stats)
+    write_version_file(now_dt, law_stats, interp_stats, version_override=args.set_version)
     print("全部資料同步完成！")
     return 0
 

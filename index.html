@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="全國法規資料庫" />
   <meta name="theme-color" content="#0f172a" id="meta-theme-color" />
   <title>全國法規資料庫｜法條與憲法解釋查詢</title>
@@ -15,47 +15,49 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 頂部工具列（輕觸左側可回到最上方，右上提供反饋表單與 Aa 設定） -->
-    <header id="top-header" class="top-header" title="輕觸回到頂端">
-      <div class="header-left">
-        <span class="app-logo">⚖️</span>
-        <div class="header-title-wrap">
-          <h1 class="header-title">全國法規資料庫</h1>
-          <span id="version-badge" class="version-badge">載入中...</span>
+    <div id="app-chrome-top" class="app-chrome-top">
+      <!-- 頂部工具列（輕觸左側可回到最上方，右上提供反饋表單與 Aa 設定） -->
+      <header id="top-header" class="top-header" title="輕觸回到頂端">
+        <div class="header-left">
+          <span class="app-logo">⚖️</span>
+          <div class="header-title-wrap">
+            <h1 class="header-title">全國法規資料庫</h1>
+            <span id="version-badge" class="version-badge">載入中...</span>
+          </div>
         </div>
-      </div>
-      <div class="header-actions">
-        <a
-          id="btn-feedback"
-          class="feedback-pill-btn"
-          href="https://forms.gle/VBdZJqAuGofDqAg1A"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="意見反饋"
-        >💬 反饋</a>
-        <button id="btn-display-settings" class="icon-btn text-icon-btn" type="button" title="字體與深色模式" aria-label="字體與深色模式">
-          Aa
-        </button>
-      </div>
-    </header>
+        <div class="header-actions">
+          <a
+            id="btn-feedback"
+            class="feedback-pill-btn"
+            href="https://forms.gle/VBdZJqAuGofDqAg1A"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="意見反饋"
+          >💬 反饋</a>
+          <button id="btn-display-settings" class="icon-btn text-icon-btn" type="button" title="字體與深色模式" aria-label="字體與深色模式">
+            Aa
+          </button>
+        </div>
+      </header>
 
-    <!-- 頂部 Safari 式多分頁標籤列（各功能首頁永久向左置頂，其餘分頁可左右滑動與拖曳調序） -->
-    <div id="workspace-tabs-bar" class="workspace-tabs-bar">
-      <div id="workspace-tabs-pinned" class="workspace-tabs-pinned"></div>
-      <div id="workspace-tabs-scroll" class="workspace-tabs-scroll" role="tablist" aria-label="閱讀分頁"></div>
+      <!-- 頂部 Safari 式多分頁標籤列（各功能首頁永久向左置頂，其餘分頁可左右滑動與拖曳調序） -->
+      <div id="workspace-tabs-bar" class="workspace-tabs-bar">
+        <div id="workspace-tabs-pinned" class="workspace-tabs-pinned"></div>
+        <div id="workspace-tabs-scroll" class="workspace-tabs-scroll" role="tablist" aria-label="閱讀分頁"></div>
+      </div>
+
+      <!-- 固定表頭：向下滾動時顯示當前編章節 -->
+      <div id="sticky-chapter-bar" class="sticky-chapter-bar hidden" role="button" tabindex="0" title="點擊檢視編章節目錄"></div>
     </div>
 
     <!-- 主捲動視圖容器 -->
     <main id="main-viewport" class="main-viewport">
-      <!-- 固定表頭：向下滾動時顯示當前編章節 -->
-      <div id="sticky-chapter-bar" class="sticky-chapter-bar hidden" role="button" tabindex="0" title="點擊檢視編章節目錄"></div>
-
       <section id="view-workspace" class="view-section active"></section>
       <section id="view-bookmarks" class="view-section hidden"></section>
       <section id="view-extra" class="view-section hidden"></section>
 
-      <!-- 右側數字進度／編章節分類快速跳轉列（取代傳統進度條） -->
-      <aside id="chapter-rail" class="chapter-rail hidden" aria-label="章節數字索引"></aside>
+      <!-- 右側滑動式法條進度／編章節條 -->
+      <aside id="chapter-rail" class="chapter-rail hidden" aria-label="法條進度滑軌"></aside>
       <div id="chapter-rail-bubble" class="chapter-rail-bubble hidden"></div>
     </main>
 
@@ -65,8 +67,9 @@
       <button id="btn-hl-remove" class="hl-pop-btn danger hidden" type="button">移除重點</button>
     </div>
 
-    <!-- 單手拇指區：極速跳轉 / 關鍵字全文檢索（閱讀法條或單個釋字時縮為左下放大鏡圓鈕） -->
-    <div id="thumb-search-dock" class="thumb-search-dock">
+    <div id="bottom-chrome" class="bottom-chrome">
+      <!-- 單手拇指區：極速跳轉 / 關鍵字全文檢索（閱讀法條或單個釋字時縮為左下放大鏡圓鈕） -->
+      <div id="thumb-search-dock" class="thumb-search-dock">
       <div id="search-results-drawer" class="search-results-drawer hidden" aria-live="polite">
         <div class="drawer-header">
           <span id="search-results-summary" class="drawer-summary">搜尋結果</span>
@@ -111,11 +114,12 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
         <span>我的書籤</span>
       </button>
-      <button class="tab-item" data-section="extra" type="button">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>擴充法規庫</span>
-      </button>
-    </nav>
+        <button class="tab-item" data-section="extra" type="button">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>擴充法規庫</span>
+        </button>
+      </nav>
+    </div>
   </div>
 
   <!-- 法條超連結／編章節跳轉彈出 Bottom Sheet（支援往下滑關閉） -->
@@ -174,7 +178,7 @@
         <p id="settings-data-info" class="setting-muted"></p>
         <button id="btn-force-update" class="sheet-action-btn primary full-width" type="button">檢查並手動更新離線資料</button>
       </div>
-      <div class="settings-footer-credit">by阿卓</div>
+      <div class="settings-footer-credit">by阿卓&amp;她的antigravity hydrogen high</div>
     </div>
   </div>
 

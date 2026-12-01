@@ -275,7 +275,7 @@ const TwLawParser = (() => {
       const matchedLen = (prefix.endsWith('條例')) ? 3 : 2;
       return { matchedLen, kind: 'same' };
     }
-    const maxLen = Math.min(prefix.length, 24);
+    const maxLen = Math.min(prefix.length, 36);
     for (let len = maxLen; len >= 2; len--) {
       const sub = prefix.slice(prefix.length - len);
       if (lookupMap.has(sub)) {
@@ -304,7 +304,7 @@ const TwLawParser = (() => {
     if (!rawText) return '';
 
     const tokenRe =
-      /(釋字第\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+\s*號)|([0-9０-９一二三四五六七八九十百零〇]+\s*年憲判字第\s*[0-9０-９一二三四五六七八九十零〇]+\s*號)|((?:[\u4e00-\u9fa5]{0,24})?)第\s*([0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?(?:\s*[、及與]\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?)*)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十零〇]+))?|(?<![目當])(前[二三四五六七八九]?條|次條|本條)(?!文|例)/g;
+      /(釋字第\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+\s*號)|([0-9０-９一二三四五六七八九十百零〇]+\s*年憲判字第\s*[0-9０-９一二三四五六七八九十零〇]+\s*號)|((?:[\u4e00-\u9fa5]{0,36})?)第\s*([0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?(?:\s*[、及與]\s*[0-9０-９一二三四五六七八九十百千零〇廿卅]+(?:\s*(?:之|-|－)\s*[0-9０-９一二三四五六七八九十零〇]+)?)*)\s*條(?:\s*之\s*([0-9０-９一二三四五六七八九十零〇]+))?|(?<![目當])(前[二三四五六七八九]?條|次條|本條)(?!文|例)/g;
 
     let out = '';
     let lastIdx = 0;
@@ -472,10 +472,10 @@ const TwLawParser = (() => {
         const isSubItem = /^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\([0-9]+\))/.test(trimmed);
         const linked = linkifyAndHighlight(line, context, lookupMap, highlightQuery);
         if (isSubItem) {
-          return `<p class="art-para art-subitem">${linked}</p>`;
+          return `<div class="art-para art-subitem">${linked}</div>`;
         }
         paraCount += 1;
-        return `<p class="art-para has-roman" data-roman="${toRoman(paraCount)}">${linked}</p>`;
+        return `<div class="art-para has-roman" data-roman="${toRoman(paraCount)}">${linked}</div>`;
       })
       .join('');
   }
