@@ -623,6 +623,7 @@ const TwLawParser = (() => {
         const mark = document.createElement('mark');
         mark.className = 'user-hl';
         mark.dataset.hlId = hl.id;
+        mark.dataset.hlColor = hl.color || 'yellow';
         range.surroundContents(mark);
       }
     }

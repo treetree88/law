@@ -922,12 +922,14 @@ html.is-standalone .chapter-rail-bubble {
 }
 
 .copy-art-btn,
+.note-art-btn,
+.reason-art-btn,
 .bookmark-btn {
   border: none;
   background: var(--bg-subtle);
   color: var(--text-secondary);
   border-radius: 8px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -939,11 +941,25 @@ html.is-standalone .chapter-rail-bubble {
 }
 
 .copy-art-btn::after,
+.note-art-btn::after,
+.reason-art-btn::after,
 .bookmark-btn::after {
   content: attr(data-label);
 }
 
-.copy-art-btn:active {
+.copy-art-btn:active,
+.note-art-btn:active,
+.reason-art-btn:active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.note-art-btn.has-note {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.reason-art-btn.expanded {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -1025,7 +1041,7 @@ mark.hl {
   border-radius: 3px;
 }
 
-/* 使用者「劃重點」標記 */
+/* 使用者「劃重點」多色標記 */
 mark.user-hl {
   background: var(--user-hl-bg);
   color: inherit;
@@ -1035,20 +1051,114 @@ mark.user-hl {
   cursor: pointer;
 }
 
+mark.user-hl[data-hl-color="red"] {
+  background: rgba(239, 68, 68, 0.22);
+  border-bottom-color: rgba(220, 38, 38, 0.65);
+}
+
+mark.user-hl[data-hl-color="blue"] {
+  background: rgba(59, 130, 246, 0.22);
+  border-bottom-color: rgba(37, 99, 235, 0.65);
+}
+
+mark.user-hl[data-hl-color="green"] {
+  background: rgba(34, 197, 94, 0.22);
+  border-bottom-color: rgba(22, 163, 74, 0.65);
+}
+
+:root[data-theme="dark"] mark.user-hl[data-hl-color="red"] {
+  background: rgba(239, 68, 68, 0.34);
+  border-bottom-color: rgba(248, 113, 113, 0.78);
+}
+
+:root[data-theme="dark"] mark.user-hl[data-hl-color="blue"] {
+  background: rgba(59, 130, 246, 0.34);
+  border-bottom-color: rgba(96, 165, 250, 0.78);
+}
+
+:root[data-theme="dark"] mark.user-hl[data-hl-color="green"] {
+  background: rgba(34, 197, 94, 0.32);
+  border-bottom-color: rgba(74, 222, 128, 0.78);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] mark.user-hl[data-hl-color="red"] {
+    background: rgba(239, 68, 68, 0.34);
+    border-bottom-color: rgba(248, 113, 113, 0.78);
+  }
+  :root[data-theme="auto"] mark.user-hl[data-hl-color="blue"] {
+    background: rgba(59, 130, 246, 0.34);
+    border-bottom-color: rgba(96, 165, 250, 0.78);
+  }
+  :root[data-theme="auto"] mark.user-hl[data-hl-color="green"] {
+    background: rgba(34, 197, 94, 0.32);
+    border-bottom-color: rgba(74, 222, 128, 0.78);
+  }
+}
+
+mark.user-hl.hl-flash {
+  animation: hlFlashPulse 1.6s ease;
+}
+
+@keyframes hlFlashPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(10, 102, 255, 0); }
+  25% { box-shadow: 0 0 0 4px rgba(10, 102, 255, 0.45); }
+  65% { box-shadow: 0 0 0 2px rgba(10, 102, 255, 0.25); }
+}
+
 /* 劃重點浮動操作條 */
 .highlight-popover {
   position: fixed;
   z-index: 80;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 4px;
+  padding: 5px 7px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.94);
+  background: rgba(15, 23, 42, 0.95);
   color: #ffffff;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
   transform: translateX(-50%);
+  max-width: calc(100vw - 16px);
 }
+
+.hl-color-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.hl-color-btn {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hl-color-btn:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hl-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.hl-swatch.yellow { background: #facc15; }
+.hl-swatch.red { background: #f87171; }
+.hl-swatch.blue { background: #60a5fa; }
+.hl-swatch.green { background: #4ade80; }
 
 .hl-pop-btn {
   border: none;
@@ -1916,4 +2026,264 @@ html.is-scrolled-compact .tab-item span {
   max-width: 88vw;
   text-align: center;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+/* v26.4.0：電腦寬螢幕切換橫幅（手機端完全隱藏，>=1024px 才呈現） */
+.desktop-switch-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+@media (min-width: 1024px) {
+  .desktop-switch-banner:not(.hidden) {
+    display: flex;
+  }
+}
+
+.desktop-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.desktop-banner-go {
+  text-decoration: none;
+  background: var(--accent);
+  color: #ffffff;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.desktop-banner-close {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.settings-switch-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+/* v26.4.0：法條立法沿革資訊卡與母法／細則一鍵切換 */
+.law-meta-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 13px;
+  margin-bottom: 12px;
+}
+
+.law-meta-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.law-meta-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.law-meta-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.law-meta-pill {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.law-meta-pill.accent {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.law-meta-pill.danger {
+  background: rgba(220, 38, 38, 0.14);
+  color: var(--danger);
+}
+
+.law-meta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meta-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.meta-link-btn.primary {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-text);
+}
+
+/* v26.4.0：單條立法意旨（立法／修法理由）展開卡 */
+.article-reason-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--accent);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+
+.article-reason-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.article-reason-meta {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.reason-cite-btn {
+  border: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.article-reason-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-secondary);
+}
+
+/* v26.4.0：書籤定期備份提醒橫幅與重點色票篩選 */
+.backup-reminder-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--gold-soft);
+  border: 1px solid rgba(180, 83, 9, 0.25);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.backup-reminder-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hl-filter-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.hl-color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hl-color-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* v26.4.0：擴充法規庫分類徽章 */
+.extra-type-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.extra-type-badge.statute {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.extra-type-badge.detail {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.extra-type-badge.order {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
 }

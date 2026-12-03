@@ -1,7 +1,7 @@
 // IndexedDB 離線資料儲存模組（核心法典、釋字、冷門法規、書籤筆記與劃重點標記）
 const TwLawDB = (() => {
   const DB_NAME = 'twLawPWA';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   let dbPromise = null;
 
   function open() {
@@ -15,6 +15,9 @@ const TwLawDB = (() => {
         }
         if (!db.objectStoreNames.contains('extra_laws')) {
           db.createObjectStore('extra_laws', { keyPath: 'pcode' });
+        }
+        if (!db.objectStoreNames.contains('law_reasons')) {
+          db.createObjectStore('law_reasons', { keyPath: 'pcode' });
         }
         if (!db.objectStoreNames.contains('bookmarks')) {
           db.createObjectStore('bookmarks', { keyPath: 'id' });
@@ -89,6 +92,12 @@ const TwLawDB = (() => {
     },
     async deleteExtraLaw(pcode) {
       return txDelete('extra_laws', pcode);
+    },
+    async getLawReasons(pcode) {
+      return txGet('law_reasons', pcode);
+    },
+    async putLawReasons(doc) {
+      return txPut('law_reasons', { ...doc, cachedAt: Date.now() });
     },
     async getAllBookmarks() {
       const list = await txGetAll('bookmarks');

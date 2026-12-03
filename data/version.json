@@ -1,7 +1,7 @@
 {
-  "version": "26.3.1",
-  "updated_at_utc": "2026-12-01T17:28:00.000000Z",
-  "updated_at_taipei": "2026-12-02T01:28:00.000000+08:00",
+  "version": "26.4.0",
+  "updated_at_utc": "2026-12-03T13:21:51.312739Z",
+  "updated_at_taipei": "2026-12-03T21:21:51.312739+08:00",
   "law_dataset_update_date": "2026/11/20 上午 12:00:00",
   "counts": {
     "total_laws": 11809,
@@ -11,11 +11,14 @@
     "extra_laws": 11794,
     "shizi": 813,
     "xianpan": 59,
-    "total_interpretations": 872
+    "total_interpretations": 872,
+    "reasons_laws": 53,
+    "reasons_articles": 4989
   },
   "sources": {
     "laws": "https://law.moj.gov.tw/api/Ch/Law/json",
     "orders": "https://law.moj.gov.tw/api/Ch/Order/json",
+    "reasons": "https://v2.ly.govapi.tw",
     "shizi": "local-cache",
     "xianpan": "kong0107/cons.judicial (mirror)"
   },

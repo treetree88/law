@@ -1,10 +1,13 @@
-const APP_CACHE = 'tw-law-shell-v12';
+const APP_CACHE = 'tw-law-shell-v13';
 const DATA_CACHE = 'tw-law-data-v2';
 
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './desktop.html',
+  './desktop.css',
+  './desktop.js',
   './db.js',
   './parser.js',
   './app.js',
@@ -77,7 +80,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App Shell：網路優先、離線退回快取
+  // App Shell：網路優先、離線退回各自入口快取（不混淆手機版與電腦版）
   event.respondWith(
     fetch(request)
       .then((res) => {
@@ -87,6 +90,16 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(request))
+      .catch(async () => {
+        const direct = await caches.match(request);
+        if (direct) return direct;
+        if (request.mode === 'navigate') {
+          if (url.pathname.endsWith('/desktop.html') || url.pathname.endsWith('/desktop') || url.pathname.endsWith('/desktop/')) {
+            return caches.match('./desktop.html');
+          }
+          return caches.match('./index.html');
+        }
+        return Response.error();
+      })
   );
 });

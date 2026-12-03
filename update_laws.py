@@ -37,10 +37,12 @@ from typing import Any
 ROOT_DIR = Path(__file__).resolve().parent
 DATA_DIR = ROOT_DIR / "data"
 EXTRA_LAWS_DIR = DATA_DIR / "extra_laws"
+REASONS_DIR = DATA_DIR / "reasons"
 
-# 官方資料端點
+# 官方與開源資料端點
 MOJ_LAW_JSON_ZIP_URL = "https://law.moj.gov.tw/api/Ch/Law/json"
 MOJ_ORDER_JSON_ZIP_URL = "https://law.moj.gov.tw/api/Ch/Order/json"
+LYAPI_BASE_URL = "https://v2.ly.govapi.tw"
 CONS_BASE_URL = "https://cons.judicial.gov.tw"
 CONS_SHIZI_LIST_URL = f"{CONS_BASE_URL}/judcurrent.aspx?fid=2195"
 CONS_XIANPAN_LIST_URL = f"{CONS_BASE_URL}/judcurrentNew1.aspx?fid=38"
@@ -663,7 +665,263 @@ def fetch_and_process_interpretations(now_iso: str, full_refresh: bool = False) 
 
 
 # ============================================================================
-# 第三部分：產出 version.json
+# 第三部分：立法院法條立法／修法理由（LYAPI v2）按法典拆檔抓取
+# ============================================================================
+
+PRIORITY_REASON_LAW_NAMES: list[str] = [
+    "中華民國憲法",
+    "中華民國憲法增修條文",
+    "民法",
+    "民事訴訟法",
+    "中華民國刑法",
+    "刑事訴訟法",
+    "公司法",
+    "票據法",
+    "保險法",
+    "行政程序法",
+    "行政訴訟法",
+    "行政罰法",
+    "行政執行法",
+    "訴願法",
+    "國家賠償法",
+    "憲法訴訟法",
+    "強制執行法",
+    "勞動基準法",
+    "消費者保護法",
+    "家事事件法",
+    "少年事件處理法",
+    "著作權法",
+    "商標法",
+    "專利法",
+    "個人資料保護法",
+    "公平交易法",
+    "證券交易法",
+    "海商法",
+    "土地法",
+    "法院組織法",
+    "涉外民事法律適用法",
+    "公職人員選舉罷免法",
+    "集會遊行法",
+    "國家安全法",
+    "道路交通管理處罰條例",
+    "毒品危害防制條例",
+    "貪污治罪條例",
+    "家庭暴力防治法",
+    "性別平等工作法",
+    "破產法",
+    "仲裁法",
+    "公證法",
+    "提存法",
+    "政府採購法",
+    "稅捐稽徵法",
+    "所得稅法",
+    "民法總則施行法",
+    "民法債編施行法",
+    "民法物權編施行法",
+    "民法親屬編施行法",
+    "民法繼承編施行法",
+    "中華民國刑法施行法",
+    "民事訴訟法施行法",
+    "刑事訴訟法施行法",
+    "行政訴訟法施行法",
+]
+
+_CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_CN_UNITS = {"十": 10, "百": 100, "千": 1000}
+
+
+def cn_to_int(raw: str) -> int | None:
+    s = (raw or "").strip().translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+    s = s.replace("廿", "二十").replace("卅", "三十")
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    if all((c in _CN_DIGITS or c.isdigit()) for c in s):
+        mapped = "".join(str(_CN_DIGITS[c]) if c in _CN_DIGITS else c for c in s)
+        val = int(mapped)
+        return val if val > 0 else None
+    total = 0
+    curr = 0
+    for ch in s:
+        if ch in _CN_DIGITS:
+            curr = _CN_DIGITS[ch]
+        elif ch in _CN_UNITS:
+            unit = _CN_UNITS[ch]
+            total += (1 if curr == 0 else curr) * unit
+            curr = 0
+        else:
+            return None
+    total += curr
+    return total if total > 0 else None
+
+
+def normalize_ly_article_no(raw_no: str) -> str | None:
+    """將立法院條號（如 '第一百九十一條之二'、'第一條'）正規化為 '第 191-2 條'。"""
+    s = re.sub(r"\s+", "", raw_no or "")
+    m = re.fullmatch(
+        r"第([0-9０-９一二三四五六七八九十百千零〇廿卅]+)(?:(?:之|-|－)([0-9０-９一二三四五六七八九十零〇]+))?條(?:之([0-9０-９一二三四五六七八九十零〇]+))?",
+        s,
+    )
+    if not m:
+        return None
+    main_n = cn_to_int(m.group(1))
+    if not main_n:
+        return None
+    sub_raw = m.group(2) or m.group(3)
+    if sub_raw:
+        sub_n = cn_to_int(sub_raw)
+        if not sub_n:
+            return None
+        return f"第 {main_n}-{sub_n} 條"
+    return f"第 {main_n} 條"
+
+
+def clean_reason_text(raw: str) -> str:
+    if not raw:
+        return ""
+    lines = [re.sub(r"^[\u3000\s]+", "", ln).rstrip() for ln in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    out = [ln for ln in lines if ln.strip()]
+    return "\n".join(out).strip()
+
+
+def _parse_version_tracking(tracking: str) -> tuple[str, str]:
+    m = re.search(r"(\d{4}-\d{2}-\d{2})-([^\s:]+)", tracking or "")
+    if m:
+        return m.group(1), m.group(2)
+    return "", ""
+
+
+def _fetch_lyapi_law_reasons(pcode: str, name: str, ly_law_id: str, now_iso: str) -> dict[str, Any] | None:
+    articles_map: dict[str, dict[str, str]] = {}
+    page = 1
+    while True:
+        qs = urllib.parse.urlencode({"法律編號": ly_law_id, "現行版": "現行", "limit": 500, "page": page})
+        url = f"{LYAPI_BASE_URL}/law_contents?{qs}"
+        time.sleep(0.45)
+        payload = json.loads(http_get_text(url, timeout=25, retries=4))
+        items = payload.get("lawcontents") or []
+        for item in items:
+            raw_no = item.get("條號") or ""
+            reason = clean_reason_text(item.get("立法理由") or "")
+            if not raw_no or not reason:
+                continue
+            norm_no = normalize_ly_article_no(raw_no)
+            if not norm_no:
+                continue
+            date_str, action_str = _parse_version_tracking(item.get("版本追蹤") or item.get("版本編號") or "")
+            articles_map[norm_no] = {
+                "date": date_str,
+                "action": action_str,
+                "reason": reason,
+            }
+        total_page = int(payload.get("total_page") or 1)
+        if page >= total_page or not items:
+            break
+        page += 1
+
+    if not articles_map:
+        return None
+    return {
+        "pcode": pcode,
+        "name": name,
+        "ly_law_id": ly_law_id,
+        "updated_at": now_iso,
+        "count": len(articles_map),
+        "articles": articles_map,
+    }
+
+
+def fetch_and_process_legislative_reasons(now_iso: str, full_refresh: bool = False) -> dict[str, Any]:
+    print("[2.5/4] 正在從立法院開放資料 API (LYAPI v2) 同步核心與常用法典立法理由...")
+    law_index_path = DATA_DIR / "law_index.json"
+    if not law_index_path.exists():
+        raise RuntimeError("找不到 data/law_index.json，請先執行法規同步")
+    index_laws = json.loads(law_index_path.read_text(encoding="utf-8")).get("laws") or []
+    by_name: dict[str, dict[str, Any]] = {}
+    for item in index_laws:
+        prev = by_name.get(item["name"])
+        if prev is None or (prev.get("abandoned") and not item.get("abandoned")):
+            by_name[item["name"]] = item
+
+    # 建立 立法院 法律名稱 -> 法律編號 對應表
+    ly_name_to_id: dict[str, str] = {}
+    page = 1
+    while True:
+        qs = urllib.parse.urlencode({"類別": "母法", "limit": 500, "page": page})
+        time.sleep(0.35)
+        payload = json.loads(http_get_text(f"{LYAPI_BASE_URL}/laws?{qs}", timeout=25, retries=4))
+        laws = payload.get("laws") or []
+        for entry in laws:
+            lname = (entry.get("名稱") or "").strip()
+            lid = (entry.get("法律編號") or "").strip()
+            status = (entry.get("法律狀態") or "").strip()
+            if lname and lid and (lname not in ly_name_to_id or status == "現行"):
+                ly_name_to_id[lname] = lid
+        if page >= int(payload.get("total_page") or 1) or not laws:
+            break
+        page += 1
+
+    targets: list[tuple[str, str, str]] = []
+    for cname in PRIORITY_REASON_LAW_NAMES:
+        meta = by_name.get(cname)
+        lid = ly_name_to_id.get(cname)
+        if meta and lid:
+            targets.append((meta["pcode"], cname, lid))
+
+    REASONS_DIR.mkdir(parents=True, exist_ok=True)
+    reasons_index: dict[str, dict[str, Any]] = {}
+    total_articles = 0
+
+    for pcode, cname, lid in targets:
+        cache_file = REASONS_DIR / f"{pcode}.json"
+        doc = None
+        if not full_refresh and cache_file.exists():
+            try:
+                cached = json.loads(cache_file.read_text(encoding="utf-8"))
+                if cached.get("count", 0) > 0:
+                    doc = cached
+            except Exception:
+                doc = None
+        if doc is None:
+            try:
+                doc = _fetch_lyapi_law_reasons(pcode, cname, lid, now_iso)
+                if doc:
+                    cache_file.write_text(
+                        json.dumps(doc, ensure_ascii=False, separators=(",", ":")),
+                        encoding="utf-8",
+                    )
+            except Exception as exc:
+                print(f"    [略過] {cname} 立法理由抓取失敗：{exc}")
+                continue
+        if not doc:
+            continue
+        reasons_index[pcode] = {
+            "name": doc["name"],
+            "ly_law_id": doc["ly_law_id"],
+            "count": doc["count"],
+        }
+        total_articles += doc["count"]
+
+    index_doc = {
+        "updated_at": now_iso,
+        "law_count": len(reasons_index),
+        "article_count": total_articles,
+        "laws": reasons_index,
+    }
+    (REASONS_DIR / "index.json").write_text(
+        json.dumps(index_doc, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    print(f"    完成立法理由處理：共 {len(reasons_index)} 部法典、{total_articles} 條逐條立法／修法理由")
+    return {
+        "reasons_laws": len(reasons_index),
+        "reasons_articles": total_articles,
+    }
+
+
+# ============================================================================
+# 第四部分：產出 version.json
 # ============================================================================
 
 def sha256_file(path: Path) -> str:
@@ -693,11 +951,13 @@ def write_version_file(
     now_dt: datetime,
     law_stats: dict[str, Any],
     interp_stats: dict[str, Any],
+    reason_stats: dict[str, Any] | None = None,
     version_override: str | None = None,
 ) -> None:
-    print("[3/3] 正在寫入版本與中繼資訊 (version.json)...")
+    print("[4/4] 正在寫入版本與中繼資訊 (version.json)...")
     now_utc = now_dt.astimezone(timezone.utc)
     now_tpe = now_dt.astimezone(TZ_TAIPEI)
+    rstats = reason_stats or {"reasons_laws": 0, "reasons_articles": 0}
 
     version_doc = {
         "version": version_override.lstrip("vV") if version_override else next_version_string(),
@@ -713,10 +973,13 @@ def write_version_file(
             "shizi": interp_stats["shizi_count"],
             "xianpan": interp_stats["xianpan_count"],
             "total_interpretations": interp_stats["total_interpretations"],
+            "reasons_laws": rstats["reasons_laws"],
+            "reasons_articles": rstats["reasons_articles"],
         },
         "sources": {
             "laws": MOJ_LAW_JSON_ZIP_URL,
             "orders": MOJ_ORDER_JSON_ZIP_URL,
+            "reasons": LYAPI_BASE_URL,
             "shizi": interp_stats["shizi_source"],
             "xianpan": interp_stats["xianpan_source"],
         },
@@ -734,25 +997,53 @@ def write_version_file(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="同步全國法規資料庫與司法院釋字/憲判字")
+    parser = argparse.ArgumentParser(description="同步全國法規資料庫、立法院立法理由與司法院釋字/憲判字")
     parser.add_argument(
         "--full-refresh",
         action="store_true",
         help="忽略本地釋字/憲判字快取，強制重新完整抓取",
     )
     parser.add_argument(
+        "--reasons-only",
+        action="store_true",
+        help="僅同步立法院立法理由並更新 version.json，沿用既有法規與釋字資料",
+    )
+    parser.add_argument(
         "--set-version",
         default=None,
-        help="指定版本號（如 26.3.0），未指定則自動遞增最後一位",
+        help="指定版本號（如 26.4.0），未指定則自動遞增最後一位",
     )
     args = parser.parse_args()
 
     now_dt = datetime.now(TZ_TAIPEI)
     now_iso = now_dt.isoformat()
 
-    law_stats = fetch_and_process_laws(now_iso)
-    interp_stats = fetch_and_process_interpretations(now_iso, full_refresh=args.full_refresh)
-    write_version_file(now_dt, law_stats, interp_stats, version_override=args.set_version)
+    if args.reasons_only:
+        prev_ver = json.loads((DATA_DIR / "version.json").read_text(encoding="utf-8"))
+        prev_counts = prev_ver.get("counts") or {}
+        prev_sources = prev_ver.get("sources") or {}
+        law_stats = {
+            "source_update_date": prev_ver.get("law_dataset_update_date") or "",
+            "total_laws": prev_counts.get("total_laws", 0),
+            "active_laws": prev_counts.get("active_laws", 0),
+            "abandoned_laws": prev_counts.get("abandoned_laws", 0),
+            "core_laws": prev_counts.get("core_laws", 0),
+            "extra_laws": prev_counts.get("extra_laws", 0),
+        }
+        interp_stats = {
+            "shizi_count": prev_counts.get("shizi", 0),
+            "xianpan_count": prev_counts.get("xianpan", 0),
+            "total_interpretations": prev_counts.get("total_interpretations", 0),
+            "shizi_source": prev_sources.get("shizi", ""),
+            "xianpan_source": prev_sources.get("xianpan", ""),
+        }
+        reason_stats = fetch_and_process_legislative_reasons(now_iso, full_refresh=args.full_refresh)
+    else:
+        law_stats = fetch_and_process_laws(now_iso)
+        interp_stats = fetch_and_process_interpretations(now_iso, full_refresh=args.full_refresh)
+        reason_stats = fetch_and_process_legislative_reasons(now_iso, full_refresh=args.full_refresh)
+
+    write_version_file(now_dt, law_stats, interp_stats, reason_stats=reason_stats, version_override=args.set_version)
     print("全部資料同步完成！")
     return 0
 

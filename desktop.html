@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="auto">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" id="meta-theme-color" />
+  <title>全國法規資料庫｜電腦工作台版</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./desktop.css" />
+</head>
+<body>
+  <div id="desktop-shell" class="desktop-shell">
+    <!-- 頂部工作台工具列 -->
+    <header class="d-topbar">
+      <div class="d-topbar-left">
+        <span class="d-logo" aria-hidden="true">⚖️</span>
+        <div class="d-brand-wrap">
+          <div class="d-brand-row">
+            <h1 class="d-brand-title">全國法規資料庫</h1>
+            <span class="d-mode-pill">電腦工作台</span>
+          </div>
+          <span id="d-version-badge" class="d-version-badge">載入中...</span>
+        </div>
+      </div>
+
+      <div class="d-search-wrap">
+        <form id="d-global-search-form" class="d-search-box" autocomplete="off">
+          <svg class="d-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input
+            id="d-global-search-input"
+            type="search"
+            placeholder="速跳「民 184」「釋 748」或搜尋全國法規、條文與釋字..."
+            aria-label="全局快速檢索"
+          />
+          <button id="d-search-clear" class="d-search-clear hidden" type="button" aria-label="清除搜尋">✕</button>
+          <kbd class="d-kbd">Ctrl K</kbd>
+        </form>
+        <div id="d-search-popover" class="d-search-popover hidden" role="listbox" aria-label="搜尋結果">
+          <div class="d-search-pop-head">
+            <span id="d-search-summary" class="d-search-summary">搜尋結果</span>
+            <button id="d-search-close" class="d-chip-btn" type="button">Esc 關閉</button>
+          </div>
+          <div id="d-search-results" class="d-search-results"></div>
+        </div>
+      </div>
+
+      <div class="d-topbar-right">
+        <a
+          class="d-top-btn"
+          href="https://forms.gle/VBdZJqAuGofDqAg1A"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="意見反饋"
+        >💬 反饋</a>
+        <div class="d-font-group" title="調整條文字體大小">
+          <button id="d-font-dec" class="d-top-btn compact" type="button" aria-label="縮小字體">A-</button>
+          <span id="d-font-val" class="d-font-val">16</span>
+          <button id="d-font-inc" class="d-top-btn compact" type="button" aria-label="放大字體">A+</button>
+        </div>
+        <button id="d-theme-toggle" class="d-top-btn" type="button" title="切換淺色／深色／跟隨系統">🌗 主題</button>
+        <button id="d-force-update" class="d-top-btn" type="button" title="檢查並同步離線資料">🔄 更新</button>
+        <a class="d-top-btn" href="./index.html" title="切換回手機版介面">📱 手機版</a>
+        <button id="d-toggle-right" class="d-top-btn active" type="button" title="顯示或隱藏右側對照與筆記欄">◫ 對照欄</button>
+      </div>
+    </header>
+
+    <!-- 三欄主工作區 -->
+    <div class="d-workbench">
+      <!-- 左側導覽與編章節目錄樹 -->
+      <aside class="d-sidebar" aria-label="功能導覽與法典目錄">
+        <nav class="d-nav-list">
+          <button class="d-nav-item active" data-section="laws" type="button">
+            <span>📖 法規查詢</span>
+          </button>
+          <button class="d-nav-item" data-section="interps" type="button">
+            <span>⚖️ 釋字 / 憲判</span>
+          </button>
+          <button class="d-nav-item" data-section="bookmarks" type="button">
+            <span>🔖 我的書籤與重點</span>
+            <span id="d-nav-bm-count" class="d-nav-count">0</span>
+          </button>
+          <button class="d-nav-item" data-section="extra" type="button">
+            <span>📦 擴充法規庫</span>
+          </button>
+        </nav>
+
+        <div id="d-sidebar-dynamic" class="d-sidebar-dynamic"></div>
+
+        <div class="d-sidebar-footer">
+          <div class="d-shortcut-hint">快捷鍵：<code>Ctrl+K</code> 搜尋 · <code>Esc</code> 收合</div>
+          <div class="d-credit">by阿卓&amp;她的antigravity hydrogen high</div>
+        </div>
+      </aside>
+
+      <!-- 中央閱讀主欄（含瀏覽器式分頁列） -->
+      <main class="d-center-pane">
+        <div id="d-tabs-bar" class="d-tabs-bar">
+          <div id="d-tabs-pinned" class="d-tabs-pinned"></div>
+          <div id="d-tabs-scroll" class="d-tabs-scroll" role="tablist" aria-label="閱讀分頁"></div>
+        </div>
+        <div id="d-center-scroll" class="d-center-scroll">
+          <div id="d-main-content" class="d-main-content"></div>
+        </div>
+      </main>
+
+      <!-- 右側非遮擋對照與筆記側欄 -->
+      <aside id="d-right-panel" class="d-right-panel" aria-label="條文對照與筆記側欄">
+        <div class="d-right-tabs">
+          <button class="d-right-tab active" data-right-mode="ref" type="button">🔗 條文／釋字對照</button>
+          <button class="d-right-tab" data-right-mode="note" type="button">📝 筆記與立法理由</button>
+        </div>
+        <div id="d-right-body" class="d-right-body"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 四色劃重點浮動工具列 -->
+  <div id="d-highlight-popover" class="d-highlight-popover hidden" role="toolbar" aria-label="劃重點工具">
+    <div id="d-hl-add-group" class="d-hl-color-group">
+      <button class="d-hl-color-btn" type="button" data-hl-color="yellow" title="黃色：重點"><span class="hl-swatch yellow"></span>重點</button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="red" title="紅色：要件"><span class="hl-swatch red"></span>要件</button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="blue" title="藍色：爭點"><span class="hl-swatch blue"></span>爭點</button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="green" title="綠色：實務"><span class="hl-swatch green"></span>實務</button>
+    </div>
+    <button id="d-hl-remove" class="d-hl-remove-btn hidden" type="button">移除重點</button>
+  </div>
+
+  <!-- Toast 輕量提示 -->
+  <div id="d-toast" class="d-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./db.js"></script>
+  <script src="./parser.js"></script>
+  <script src="./desktop.js"></script>
+</body>
+</html>

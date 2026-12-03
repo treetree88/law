@@ -16,6 +16,14 @@
 <body>
   <div class="app-shell">
     <div id="app-chrome-top" class="app-chrome-top">
+      <!-- 電腦大螢幕建議切換橫幅（僅 >= 1024px 顯示，可一鍵關閉） -->
+      <div id="desktop-banner" class="desktop-switch-banner hidden">
+        <span>💻 偵測到您正在使用電腦寬螢幕，切換至「電腦工作台版」可享三欄條文對照與快捷搜尋。</span>
+        <div class="desktop-banner-actions">
+          <a href="./desktop.html" class="desktop-banner-go">前往電腦版</a>
+          <button id="btn-dismiss-desktop-banner" class="desktop-banner-close" type="button" aria-label="關閉提示">✕</button>
+        </div>
+      </div>
       <!-- 頂部工具列（輕觸左側可回到最上方，右上提供反饋表單與 Aa 設定） -->
       <header id="top-header" class="top-header" title="輕觸回到頂端">
         <div class="header-left">
@@ -61,9 +69,14 @@
       <div id="chapter-rail-bubble" class="chapter-rail-bubble hidden"></div>
     </main>
 
-    <!-- 劃重點浮動操作條 -->
+    <!-- 劃重點浮動操作條（支援四色標籤分類） -->
     <div id="highlight-popover" class="highlight-popover hidden" role="toolbar" aria-label="劃重點工具">
-      <button id="btn-hl-add" class="hl-pop-btn" type="button">🖍️ 劃重點</button>
+      <div id="hl-add-group" class="hl-color-group">
+        <button class="hl-color-btn" type="button" data-hl-color="yellow" title="黃色：重點"><span class="hl-swatch yellow"></span>重點</button>
+        <button class="hl-color-btn" type="button" data-hl-color="red" title="紅色：要件"><span class="hl-swatch red"></span>要件</button>
+        <button class="hl-color-btn" type="button" data-hl-color="blue" title="藍色：爭點"><span class="hl-swatch blue"></span>爭點</button>
+        <button class="hl-color-btn" type="button" data-hl-color="green" title="綠色：實務"><span class="hl-swatch green"></span>實務</button>
+      </div>
       <button id="btn-hl-remove" class="hl-pop-btn danger hidden" type="button">移除重點</button>
     </div>
 
@@ -173,11 +186,12 @@
         <label id="settings-law-color-label" class="setting-label">本法色彩標籤</label>
         <div id="settings-law-color-swatches" class="color-swatches"></div>
       </div>
-      <div class="setting-group" style="margin-bottom: 8px;">
+      <div class="setting-group" style="margin-bottom: 10px;">
         <label class="setting-label">離線資料庫狀態</label>
         <p id="settings-data-info" class="setting-muted"></p>
         <button id="btn-force-update" class="sheet-action-btn primary full-width" type="button">檢查並手動更新離線資料</button>
       </div>
+      <a href="./desktop.html" class="settings-switch-link">💻 切換至電腦工作台版介面</a>
       <div class="settings-footer-credit">by阿卓&amp;她的antigravity hydrogen high</div>
     </div>
   </div>
