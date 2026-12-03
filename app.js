@@ -10,14 +10,23 @@
     LAW_COLORS: 'twlaw_law_colors_v1',
     LAST_BACKUP_AT: 'twlaw_last_backup_at_v1',
     BACKUP_DISMISS_UNTIL: 'twlaw_backup_dismiss_until_v1',
-    DISMISS_DESKTOP_BANNER: 'twlaw_dismiss_desktop_banner_v1'
+    DISMISS_DESKTOP_BANNER: 'twlaw_dismiss_desktop_banner_v1',
+    HL_PALETTE: 'twlaw_hl_palette_v1'
   };
 
+  const DEFAULT_HL_PALETTE = {
+    yellow: { label: '重點', color: '#facc15' },
+    red: { label: '要件', color: '#f87171' },
+    blue: { label: '爭點', color: '#60a5fa' },
+    green: { label: '實務', color: '#4ade80' }
+  };
+
+  const HL_COLOR_ORDER = ['yellow', 'red', 'blue', 'green'];
   const HL_COLORS = {
-    yellow: { label: '重點', full: '黃色重點' },
-    red: { label: '要件', full: '紅色要件' },
-    blue: { label: '爭點', full: '藍色爭點' },
-    green: { label: '實務', full: '綠色實務' }
+    yellow: { label: '重點', full: '重點', color: '#facc15' },
+    red: { label: '要件', full: '要件', color: '#f87171' },
+    blue: { label: '爭點', full: '爭點', color: '#60a5fa' },
+    green: { label: '實務', full: '實務', color: '#4ade80' }
   };
 
   const LAW_COLOR_PRESETS = [
@@ -156,6 +165,9 @@
     settingsLawColorGroup: document.getElementById('settings-law-color-group'),
     settingsLawColorLabel: document.getElementById('settings-law-color-label'),
     settingsLawColorSwatches: document.getElementById('settings-law-color-swatches'),
+    settingsHlEditor: document.getElementById('settings-hl-editor'),
+    btnResetHlColors: document.getElementById('btn-reset-hl-colors'),
+    btnHlConfig: document.getElementById('btn-hl-config'),
     settingsDataInfo: document.getElementById('settings-data-info'),
     btnForceUpdate: document.getElementById('btn-force-update'),
 
@@ -210,9 +222,66 @@
     dom.fontSizeValue.textContent = `${clamped}px`;
   }
 
+  function hexToRgba(hex, alpha) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec((hex || '').trim());
+    if (!m) return `rgba(250, 204, 21, ${alpha})`;
+    return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
+  }
+
+  function applyHighlightPaletteToUI() {
+    const root = document.documentElement.style;
+    for (const slot of HL_COLOR_ORDER) {
+      const cfg = HL_COLORS[slot] || DEFAULT_HL_PALETTE[slot];
+      root.setProperty(`--hl-${slot}-dot`, cfg.color);
+      root.setProperty(`--hl-${slot}-bg`, hexToRgba(cfg.color, 0.28));
+      root.setProperty(`--hl-${slot}-bg-dark`, hexToRgba(cfg.color, 0.36));
+      root.setProperty(`--hl-${slot}-border`, hexToRgba(cfg.color, 0.72));
+      const popBtn = dom.hlAddGroup?.querySelector(`[data-hl-color="${slot}"] .hl-btn-text`);
+      if (popBtn) popBtn.textContent = cfg.label;
+    }
+  }
+
+  function loadHighlightPalette() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.HL_PALETTE) || 'null');
+    } catch (_) {}
+    for (const slot of HL_COLOR_ORDER) {
+      const def = DEFAULT_HL_PALETTE[slot];
+      const item = saved && saved[slot] ? saved[slot] : def;
+      const color = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : def.color;
+      const label = (item.label || def.label).trim().slice(0, 6) || def.label;
+      HL_COLORS[slot] = { label, full: label, color };
+    }
+    applyHighlightPaletteToUI();
+  }
+
+  function saveHighlightPalette() {
+    const out = {};
+    for (const slot of HL_COLOR_ORDER) {
+      out[slot] = { label: HL_COLORS[slot].label, color: HL_COLORS[slot].color };
+    }
+    localStorage.setItem(STORAGE_KEYS.HL_PALETTE, JSON.stringify(out));
+    applyHighlightPaletteToUI();
+  }
+
+  function renderHighlightColorEditor() {
+    if (!dom.settingsHlEditor) return;
+    dom.settingsHlEditor.innerHTML = HL_COLOR_ORDER.map((slot) => {
+      const cfg = HL_COLORS[slot];
+      return `
+        <div class="hl-editor-row">
+          <input class="hl-color-picker" type="color" value="${cfg.color}" data-hl-edit-color="${slot}" aria-label="${TwLawParser.escapeHtml(cfg.label)} 顏色" />
+          <input class="hl-label-input" type="text" maxlength="6" value="${TwLawParser.escapeHtml(cfg.label)}" data-hl-edit-label="${slot}" aria-label="標籤名稱" />
+        </div>
+      `;
+    }).join('');
+  }
+
   function initPreferences() {
     applyTheme(localStorage.getItem(STORAGE_KEYS.THEME) || 'auto');
     applyFontSize(localStorage.getItem(STORAGE_KEYS.FONT_SIZE) || '17');
+    loadHighlightPalette();
     try {
       const savedColors = JSON.parse(localStorage.getItem(STORAGE_KEYS.LAW_COLORS) || '{}');
       if (savedColors && typeof savedColors === 'object') state.lawColors = savedColors;
@@ -408,16 +477,33 @@
     return extraUpdated;
   }
 
+  function isRemoteDataNewer(localVer, remoteVer) {
+    if (!localVer) return true;
+    if (remoteVer.version !== localVer.version) return true;
+    if ((remoteVer.updated_at_utc || '') !== (localVer.updated_at_utc || '')) return true;
+    if ((remoteVer.law_dataset_update_date || '') !== (localVer.law_dataset_update_date || '')) return true;
+    const lc = localVer.checksums || {};
+    const rc = remoteVer.checksums || {};
+    return Object.keys(rc).some((k) => rc[k] !== lc[k]);
+  }
+
   async function checkCloudUpdates(manual = false) {
     try {
       const remoteVer = await fetchJson('./data/version.json', true);
-      if (!state.version || remoteVer.version !== state.version.version) {
+      if (isRemoteDataNewer(state.version, remoteVer)) {
         const hadOld = Boolean(state.version);
-        if (hadOld) showToast('偵測到新法規版本，正在更新...');
+        const sameVersion = hadOld && remoteVer.version === state.version.version;
+        if (hadOld) showToast(sameVersion ? '偵測到最新法條資料，正在同步...' : '偵測到新法規版本，正在更新...');
         const extraUpdated = await downloadFullDataFromNetwork(remoteVer);
         renderCurrentView();
         const extraMsg = extraUpdated > 0 ? `（含 ${extraUpdated} 部已下載擴充法規）` : '';
-        showToast(hadOld ? `已更新至最新版本 v${remoteVer.version}${extraMsg}` : '離線法規資料庫載入完成');
+        if (!hadOld) {
+          showToast('離線法規資料庫載入完成');
+        } else if (sameVersion) {
+          showToast(`已更新最新法條資料（更新時間：${formatVersionTime(remoteVer)}）${extraMsg}`, 3200);
+        } else {
+          showToast(`已更新至最新版本 v${remoteVer.version}${extraMsg}`);
+        }
       } else if (manual) {
         showToast(`已是最新版本 v${remoteVer.version}（更新時間：${formatVersionTime(remoteVer)}）`, 3200);
       }
@@ -2501,11 +2587,12 @@
             .map(
               ([cid, meta]) => `
             <button class="hl-color-chip ${state.bookmarkHlColor === cid ? 'active' : ''}" type="button" data-hl-filter="${cid}">
-              <span class="hl-swatch ${cid}"></span>${meta.label} (${colorCounts[cid]})
+              <span class="hl-swatch ${cid}"></span>${TwLawParser.escapeHtml(meta.label)} (${colorCounts[cid]})
             </button>
           `
             )
             .join('')}
+          <button class="hl-color-chip" type="button" id="btn-bm-edit-hl-colors">⚙ 編輯顏色</button>
         </div>
       `;
 
@@ -3859,6 +3946,10 @@
         showToast('已設為 7 天後再提醒備份');
         return;
       }
+      if (e.target.closest('#btn-bm-edit-hl-colors')) {
+        dom.btnDisplaySettings.click();
+        return;
+      }
       const hlFilterBtn = e.target.closest('[data-hl-filter]');
       if (hlFilterBtn) {
         state.bookmarkHlColor = hlFilterBtn.dataset.hlFilter || 'all';
@@ -4110,6 +4201,7 @@
 
     dom.btnDisplaySettings.addEventListener('click', () => {
       updateVersionUI();
+      renderHighlightColorEditor();
       const tab = getActiveTab();
       if ((state.section === 'laws' || state.section === 'interps') && tab && tab.kind === 'laws' && tab.mode === 'law' && tab.pcode) {
         const law = state.lawsByPcode.get(tab.pcode);
@@ -4120,6 +4212,35 @@
         dom.settingsLawColorGroup.classList.add('hidden');
       }
       openModalAccessibility(dom.settingsOverlay, dom.btnCloseSettings);
+    });
+    dom.btnHlConfig?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideHighlightPopover();
+      dom.btnDisplaySettings.click();
+    });
+    dom.settingsHlEditor?.addEventListener('input', (e) => {
+      const colorSlot = e.target.dataset.hlEditColor;
+      if (colorSlot && HL_COLORS[colorSlot]) {
+        HL_COLORS[colorSlot].color = e.target.value;
+        saveHighlightPalette();
+        if (state.section === 'bookmarks') updateBookmarksListBody();
+        return;
+      }
+      const labelSlot = e.target.dataset.hlEditLabel;
+      if (labelSlot && HL_COLORS[labelSlot]) {
+        const val = e.target.value.trim().slice(0, 6) || DEFAULT_HL_PALETTE[labelSlot].label;
+        HL_COLORS[labelSlot].label = val;
+        HL_COLORS[labelSlot].full = val;
+        saveHighlightPalette();
+        if (state.section === 'bookmarks') updateBookmarksListBody();
+      }
+    });
+    dom.btnResetHlColors?.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEYS.HL_PALETTE);
+      loadHighlightPalette();
+      renderHighlightColorEditor();
+      if (state.section === 'bookmarks') updateBookmarksListBody();
+      showToast('已重設為預設劃重點顏色');
     });
     dom.settingsLawColorSwatches.addEventListener('click', (e) => {
       const dot = e.target.closest('[data-set-color]');

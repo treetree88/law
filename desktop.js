@@ -6,11 +6,13 @@
     FONT_SIZE: 'twlaw_desktop_font_size_v1',
     TABS: 'twlaw_desktop_tabs_v1',
     ACTIVE_TAB: 'twlaw_desktop_active_tab_v1',
+    LEFT_OPEN: 'twlaw_desktop_left_open_v1',
     RIGHT_OPEN: 'twlaw_desktop_right_open_v1',
     PINNED_PCODES: 'twlaw_pinned_pcodes_v1',
     LAW_COLORS: 'twlaw_law_colors_v1',
     LAST_BACKUP_AT: 'twlaw_last_backup_at_v1',
-    BACKUP_DISMISS_UNTIL: 'twlaw_backup_dismiss_until_v1'
+    BACKUP_DISMISS_UNTIL: 'twlaw_backup_dismiss_until_v1',
+    HL_PALETTE: 'twlaw_hl_palette_v1'
   };
 
   const LAW_COLOR_MAP = {
@@ -23,11 +25,19 @@
     pink: '#db2777'
   };
 
+  const DEFAULT_HL_PALETTE = {
+    yellow: { label: '重點', color: '#facc15' },
+    red: { label: '要件', color: '#f87171' },
+    blue: { label: '爭點', color: '#60a5fa' },
+    green: { label: '實務', color: '#4ade80' }
+  };
+
+  const HL_COLOR_ORDER = ['yellow', 'red', 'blue', 'green'];
   const HL_COLORS = {
-    yellow: { label: '重點', full: '黃色重點' },
-    red: { label: '要件', full: '紅色要件' },
-    blue: { label: '爭點', full: '藍色爭點' },
-    green: { label: '實務', full: '綠色實務' }
+    yellow: { label: '重點', full: '重點', color: '#facc15' },
+    red: { label: '要件', full: '要件', color: '#f87171' },
+    blue: { label: '爭點', full: '爭點', color: '#60a5fa' },
+    green: { label: '實務', full: '實務', color: '#4ade80' }
   };
 
   const state = {
@@ -57,6 +67,7 @@
 
     theme: 'auto',
     fontSize: 16,
+    leftOpen: true,
     rightOpen: true,
     rightMode: 'ref', // 'ref' | 'note'
     refStack: [],
@@ -85,6 +96,8 @@
   };
 
   const dom = {
+    toggleLeft: document.getElementById('d-toggle-left'),
+    sidebar: document.getElementById('d-sidebar'),
     versionBadge: document.getElementById('d-version-badge'),
     searchForm: document.getElementById('d-global-search-form'),
     searchInput: document.getElementById('d-global-search-input'),
@@ -96,6 +109,7 @@
     fontDec: document.getElementById('d-font-dec'),
     fontInc: document.getElementById('d-font-inc'),
     fontVal: document.getElementById('d-font-val'),
+    hlColorsBtn: document.getElementById('d-hl-colors-btn'),
     themeToggle: document.getElementById('d-theme-toggle'),
     forceUpdate: document.getElementById('d-force-update'),
     toggleRight: document.getElementById('d-toggle-right'),
@@ -112,7 +126,13 @@
     rightBody: document.getElementById('d-right-body'),
     hlPopover: document.getElementById('d-highlight-popover'),
     hlAddGroup: document.getElementById('d-hl-add-group'),
+    hlConfig: document.getElementById('d-hl-config'),
     hlRemove: document.getElementById('d-hl-remove'),
+    hlModalOverlay: document.getElementById('d-hl-modal-overlay'),
+    hlModalClose: document.getElementById('d-hl-modal-close'),
+    hlModalDone: document.getElementById('d-hl-modal-done'),
+    hlEditorList: document.getElementById('d-hl-editor-list'),
+    hlResetColors: document.getElementById('d-hl-reset-colors'),
     toast: document.getElementById('d-toast')
   };
 
@@ -143,6 +163,13 @@
     localStorage.setItem(STORAGE_KEYS.FONT_SIZE, String(clamped));
   }
 
+  function setLeftSidebarOpen(open) {
+    state.leftOpen = Boolean(open);
+    dom.sidebar?.classList.toggle('hidden', !state.leftOpen);
+    dom.toggleLeft?.classList.toggle('active', state.leftOpen);
+    localStorage.setItem(STORAGE_KEYS.LEFT_OPEN, state.leftOpen ? '1' : '0');
+  }
+
   function setRightPanelOpen(open) {
     state.rightOpen = Boolean(open);
     dom.rightPanel.classList.toggle('hidden', !state.rightOpen);
@@ -150,9 +177,78 @@
     localStorage.setItem(STORAGE_KEYS.RIGHT_OPEN, state.rightOpen ? '1' : '0');
   }
 
+  function hexToRgba(hex, alpha) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec((hex || '').trim());
+    if (!m) return `rgba(250, 204, 21, ${alpha})`;
+    return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
+  }
+
+  function applyHighlightPaletteToUI() {
+    const root = document.documentElement.style;
+    for (const slot of HL_COLOR_ORDER) {
+      const cfg = HL_COLORS[slot] || DEFAULT_HL_PALETTE[slot];
+      root.setProperty(`--hl-${slot}-dot`, cfg.color);
+      root.setProperty(`--hl-${slot}-bg`, hexToRgba(cfg.color, 0.28));
+      root.setProperty(`--hl-${slot}-border`, hexToRgba(cfg.color, 0.72));
+      const popBtn = dom.hlAddGroup?.querySelector(`[data-hl-color="${slot}"] .hl-btn-text`);
+      if (popBtn) popBtn.textContent = cfg.label;
+    }
+  }
+
+  function loadHighlightPalette() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.HL_PALETTE) || 'null');
+    } catch (_) {}
+    for (const slot of HL_COLOR_ORDER) {
+      const def = DEFAULT_HL_PALETTE[slot];
+      const item = saved && saved[slot] ? saved[slot] : def;
+      const color = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : def.color;
+      const label = (item.label || def.label).trim().slice(0, 6) || def.label;
+      HL_COLORS[slot] = { label, full: label, color };
+    }
+    applyHighlightPaletteToUI();
+  }
+
+  function saveHighlightPalette() {
+    const out = {};
+    for (const slot of HL_COLOR_ORDER) {
+      out[slot] = { label: HL_COLORS[slot].label, color: HL_COLORS[slot].color };
+    }
+    localStorage.setItem(STORAGE_KEYS.HL_PALETTE, JSON.stringify(out));
+    applyHighlightPaletteToUI();
+  }
+
+  function renderHlColorModal() {
+    if (!dom.hlEditorList) return;
+    dom.hlEditorList.innerHTML = HL_COLOR_ORDER.map((slot) => {
+      const cfg = HL_COLORS[slot];
+      return `
+        <div class="d-hl-editor-row">
+          <input class="d-hl-color-picker" type="color" value="${cfg.color}" data-hl-edit-color="${slot}" aria-label="${TwLawParser.escapeHtml(cfg.label)} 顏色" />
+          <input class="d-hl-label-input" type="text" maxlength="6" value="${TwLawParser.escapeHtml(cfg.label)}" data-hl-edit-label="${slot}" aria-label="標籤名稱" />
+          <div class="d-hl-preview-sample"><mark class="user-hl" data-hl-color="${slot}">條文重點預覽</mark></div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openHlColorModal() {
+    hideHighlightPopover();
+    renderHlColorModal();
+    dom.hlModalOverlay?.classList.remove('hidden');
+  }
+
+  function closeHlColorModal() {
+    dom.hlModalOverlay?.classList.add('hidden');
+  }
+
   function initPreferences() {
     applyTheme(localStorage.getItem(STORAGE_KEYS.THEME) || 'auto');
     applyFontSize(localStorage.getItem(STORAGE_KEYS.FONT_SIZE) || 16);
+    loadHighlightPalette();
+    const savedLeft = localStorage.getItem(STORAGE_KEYS.LEFT_OPEN);
+    setLeftSidebarOpen(savedLeft === null ? true : savedLeft === '1');
     const savedRight = localStorage.getItem(STORAGE_KEYS.RIGHT_OPEN);
     setRightPanelOpen(savedRight === null ? true : savedRight === '1');
     try {
@@ -177,7 +273,7 @@
   }
 
   function formatVersionTime(ver) {
-    const raw = ver?.generated_at || ver?.updated_at || '';
+    const raw = ver?.updated_at_taipei || ver?.updated_at_utc || ver?.updated_at || '';
     if (!raw) return '未知';
     const dt = new Date(raw);
     if (Number.isNaN(dt.getTime())) return raw;
@@ -340,12 +436,23 @@
     return law;
   }
 
+  function isRemoteDataNewer(localVer, remoteVer) {
+    if (!localVer) return true;
+    if (remoteVer.version !== localVer.version) return true;
+    if ((remoteVer.updated_at_utc || '') !== (localVer.updated_at_utc || '')) return true;
+    if ((remoteVer.law_dataset_update_date || '') !== (localVer.law_dataset_update_date || '')) return true;
+    const lc = localVer.checksums || {};
+    const rc = remoteVer.checksums || {};
+    return Object.keys(rc).some((k) => rc[k] !== lc[k]);
+  }
+
   async function checkCloudUpdates(manual = false) {
     try {
       const remoteVer = await fetchJson('./data/version.json', true);
-      if (!state.version || remoteVer.version !== state.version.version) {
+      if (isRemoteDataNewer(state.version, remoteVer)) {
         const hadOld = Boolean(state.version);
-        if (hadOld) showToast('偵測到新法規版本，正在同步...');
+        const sameVersion = hadOld && remoteVer.version === state.version.version;
+        if (hadOld) showToast(sameVersion ? '偵測到最新法條資料，正在同步...' : '偵測到新法規版本，正在同步...');
         const [coreDoc, interpDoc, indexDoc] = await Promise.all([
           fetchJson('./data/core_laws.json', true),
           fetchJson('./data/interpretations.json', true),
@@ -366,7 +473,9 @@
         rebuildIndexes();
         updateVersionUI();
         renderAll();
-        showToast(hadOld ? `已更新至 v${remoteVer.version}` : '離線法規資料庫載入完成');
+        if (!hadOld) showToast('離線法規資料庫載入完成');
+        else if (sameVersion) showToast(`已同步最新法條資料（更新時間：${formatVersionTime(remoteVer)}）`, 3200);
+        else showToast(`已更新至 v${remoteVer.version}`);
       } else if (manual) {
         showToast(`已是最新版本 v${remoteVer.version}（更新時間：${formatVersionTime(remoteVer)}）`, 3200);
       }
@@ -625,7 +734,7 @@
             ? `<span class="d-tab-dot" ${t.pcode ? `data-law-color="${getLawColor(t.pcode)}"` : ''}></span>`
             : '';
         return `
-          <div class="d-tab ${isActive ? 'active' : ''}" role="tab" data-tab-id="${t.id}" title="${TwLawParser.escapeHtml(t.title)}">
+          <div class="d-tab ${isActive ? 'active' : ''}" role="tab" draggable="true" data-tab-id="${t.id}" title="${TwLawParser.escapeHtml(t.title)}（可拖曳排序）">
             ${dotHtml}
             <span>${TwLawParser.escapeHtml(t.title)}</span>
             <button class="d-tab-close" type="button" data-close-tab="${t.id}" aria-label="關閉分頁">✕</button>
@@ -825,7 +934,7 @@
     dom.mainContent.innerHTML = `
       <div class="d-section-header">
         <h2>置頂常用法典（${pinned.length} 部離線就緒）</h2>
-        <span style="font-size:12.5px; color:var(--text-muted);">按 Ctrl+K 快速跳轉任意法條或釋字</span>
+        <span style="font-size:12.5px; color:var(--text-muted);">按 Ctrl+F 快速跳轉任意法條或釋字</span>
       </div>
       <div class="d-law-grid">
         ${pinned
@@ -1183,11 +1292,12 @@
             .map(
               ([cid, meta]) => `
             <button class="d-chip-btn ${state.bookmarkHlColor === cid ? 'active' : ''}" data-hl-filter="${cid}" type="button">
-              <span class="hl-swatch ${cid}"></span>${meta.label} (${counts[cid]})
+              <span class="hl-swatch ${cid}"></span>${TwLawParser.escapeHtml(meta.label)} (${counts[cid]})
             </button>
           `
             )
             .join('')}
+          <button class="d-chip-btn" id="d-bm-edit-hl-colors" type="button">⚙ 編輯顏色</button>
         </div>
       `;
       const filteredHls = allHls.filter((h) => {
@@ -1868,11 +1978,128 @@
     }
   }
 
+  function setupDesktopTabReordering() {
+    let draggedTabId = null;
+
+    const clearDragClasses = () => {
+      dom.tabsScroll.querySelectorAll('.d-tab').forEach((el) => {
+        el.classList.remove('dragging', 'drag-over-left', 'drag-over-right');
+      });
+    };
+
+    dom.tabsScroll.addEventListener('dragstart', (e) => {
+      const tabEl = e.target.closest('.d-tab[data-tab-id]');
+      if (!tabEl || e.target.closest('[data-close-tab]')) {
+        e.preventDefault();
+        return;
+      }
+      draggedTabId = tabEl.dataset.tabId;
+      tabEl.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggedTabId);
+      }
+    });
+
+    dom.tabsScroll.addEventListener('dragover', (e) => {
+      if (!draggedTabId) return;
+      const targetEl = e.target.closest('.d-tab[data-tab-id]');
+      if (!targetEl || targetEl.dataset.tabId === draggedTabId) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const rect = targetEl.getBoundingClientRect();
+      const placeAfter = e.clientX > rect.left + rect.width / 2;
+      dom.tabsScroll.querySelectorAll('.d-tab').forEach((el) => {
+        if (el !== targetEl) el.classList.remove('drag-over-left', 'drag-over-right');
+      });
+      targetEl.classList.toggle('drag-over-right', placeAfter);
+      targetEl.classList.toggle('drag-over-left', !placeAfter);
+    });
+
+    dom.tabsScroll.addEventListener('drop', (e) => {
+      if (!draggedTabId) return;
+      e.preventDefault();
+      const targetEl = e.target.closest('.d-tab[data-tab-id]');
+      const srcId = draggedTabId;
+      draggedTabId = null;
+      if (!targetEl || targetEl.dataset.tabId === srcId) {
+        clearDragClasses();
+        return;
+      }
+      const targetId = targetEl.dataset.tabId;
+      const rect = targetEl.getBoundingClientRect();
+      const placeAfter = e.clientX > rect.left + rect.width / 2;
+      clearDragClasses();
+
+      const currentKind = state.section === 'interps' ? 'interps' : 'laws';
+      const pinnedId = currentKind === 'interps' ? 'dtab_interp_home' : 'dtab_home';
+      const pinnedTab = state.tabs.find((t) => t.id === pinnedId);
+      const sameKind = state.tabs.filter((t) => t.kind === currentKind && t.id !== pinnedId);
+      const otherKind = state.tabs.filter((t) => t.kind !== currentKind);
+
+      const srcIdx = sameKind.findIndex((t) => t.id === srcId);
+      if (srcIdx === -1) return;
+      const [moved] = sameKind.splice(srcIdx, 1);
+      let dstIdx = sameKind.findIndex((t) => t.id === targetId);
+      if (dstIdx === -1) {
+        sameKind.push(moved);
+      } else {
+        if (placeAfter) dstIdx += 1;
+        sameKind.splice(dstIdx, 0, moved);
+      }
+
+      state.tabs = [...(pinnedTab ? [pinnedTab] : []), ...sameKind, ...otherKind];
+      persistTabs();
+      renderNavAndTabs();
+    });
+
+    dom.tabsScroll.addEventListener('dragend', () => {
+      draggedTabId = null;
+      clearDragClasses();
+    });
+  }
+
   function bindEvents() {
     dom.navItems.forEach((btn) => btn.addEventListener('click', () => switchSection(btn.dataset.section)));
 
+    dom.toggleLeft?.addEventListener('click', () => setLeftSidebarOpen(!state.leftOpen));
     dom.fontDec.addEventListener('click', () => applyFontSize(state.fontSize - 1));
     dom.fontInc.addEventListener('click', () => applyFontSize(state.fontSize + 1));
+    dom.hlColorsBtn?.addEventListener('click', openHlColorModal);
+    dom.hlConfig?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openHlColorModal();
+    });
+    dom.hlModalClose?.addEventListener('click', closeHlColorModal);
+    dom.hlModalDone?.addEventListener('click', closeHlColorModal);
+    dom.hlModalOverlay?.addEventListener('click', (e) => {
+      if (e.target === dom.hlModalOverlay) closeHlColorModal();
+    });
+    dom.hlEditorList?.addEventListener('input', (e) => {
+      const colorSlot = e.target.dataset.hlEditColor;
+      if (colorSlot && HL_COLORS[colorSlot]) {
+        HL_COLORS[colorSlot].color = e.target.value;
+        saveHighlightPalette();
+        if (state.section === 'bookmarks') renderBookmarksView();
+        return;
+      }
+      const labelSlot = e.target.dataset.hlEditLabel;
+      if (labelSlot && HL_COLORS[labelSlot]) {
+        const val = e.target.value.trim().slice(0, 6) || DEFAULT_HL_PALETTE[labelSlot].label;
+        HL_COLORS[labelSlot].label = val;
+        HL_COLORS[labelSlot].full = val;
+        saveHighlightPalette();
+        if (state.section === 'bookmarks') renderBookmarksView();
+      }
+    });
+    dom.hlResetColors?.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEYS.HL_PALETTE);
+      loadHighlightPalette();
+      renderHlColorModal();
+      if (state.section === 'bookmarks') renderBookmarksView();
+      showToast('已重設為預設劃重點顏色');
+    });
+
     dom.themeToggle.addEventListener('click', () => {
       const order = ['auto', 'light', 'dark'];
       applyTheme(order[(order.indexOf(state.theme) + 1) % order.length]);
@@ -1880,7 +2107,8 @@
     dom.forceUpdate.addEventListener('click', () => checkCloudUpdates(true));
     dom.toggleRight.addEventListener('click', () => setRightPanelOpen(!state.rightOpen));
 
-    // 分頁列事件
+    // 分頁列事件與拖曳排序
+    setupDesktopTabReordering();
     dom.tabsPinned.addEventListener('click', (e) => {
       const tab = e.target.closest('[data-tab-id]');
       if (tab) switchToTab(tab.dataset.tabId);
@@ -2040,6 +2268,10 @@
       }
 
       // 書籤頁操作
+      if (e.target.closest('#d-bm-edit-hl-colors')) {
+        openHlColorModal();
+        return;
+      }
       const bmFilter = e.target.closest('[data-bm-filter]');
       if (bmFilter) {
         state.bookmarkFilter = bmFilter.dataset.bmFilter;
@@ -2216,15 +2448,58 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         dom.searchInput.focus();
         dom.searchInput.select();
+        if (dom.searchInput.value.trim()) {
+          runGlobalSearch(dom.searchInput.value);
+        }
         return;
       }
       if (e.key === 'Escape') {
-        dom.searchPopover.classList.add('hidden');
-        hideHighlightPopover();
+        if (dom.hlModalOverlay && !dom.hlModalOverlay.classList.contains('hidden')) {
+          e.preventDefault();
+          closeHlColorModal();
+          return;
+        }
+        if (!dom.searchPopover.classList.contains('hidden')) {
+          e.preventDefault();
+          dom.searchPopover.classList.add('hidden');
+          dom.searchInput.blur();
+          return;
+        }
+        if (!dom.hlPopover.classList.contains('hidden')) {
+          e.preventDefault();
+          hideHighlightPopover();
+          window.getSelection()?.removeAllRanges();
+          return;
+        }
+        if (document.activeElement === dom.searchInput) {
+          e.preventDefault();
+          if (dom.searchInput.value) {
+            dom.searchInput.value = '';
+            runGlobalSearch('');
+          }
+          dom.searchInput.blur();
+          return;
+        }
+        if (state.inLawFilter) {
+          e.preventDefault();
+          state.inLawFilter = '';
+          const inlawInput = document.getElementById('d-inlaw-filter');
+          if (inlawInput) {
+            inlawInput.value = '';
+            inlawInput.blur();
+          }
+          dom.mainContent.querySelectorAll('article.article-card.hidden').forEach((c) => c.classList.remove('hidden'));
+          return;
+        }
+        if (state.rightOpen) {
+          e.preventDefault();
+          setRightPanelOpen(false);
+          return;
+        }
         return;
       }
       if (!dom.searchPopover.classList.contains('hidden') && state.searchHits.length) {

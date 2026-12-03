@@ -14,6 +14,7 @@
     <!-- 頂部工作台工具列 -->
     <header class="d-topbar">
       <div class="d-topbar-left">
+        <button id="d-toggle-left" class="d-top-btn active" type="button" title="顯示或隱藏左側導覽與目錄欄" aria-label="切換左側欄">☰ 側欄</button>
         <span class="d-logo" aria-hidden="true">⚖️</span>
         <div class="d-brand-wrap">
           <div class="d-brand-row">
@@ -30,11 +31,11 @@
           <input
             id="d-global-search-input"
             type="search"
-            placeholder="速跳「民 184」「釋 748」或搜尋全國法規、條文與釋字..."
+            placeholder="速跳「民 184」「釋 748」或按 Ctrl+F 搜尋法條與釋字..."
             aria-label="全局快速檢索"
           />
           <button id="d-search-clear" class="d-search-clear hidden" type="button" aria-label="清除搜尋">✕</button>
-          <kbd class="d-kbd">Ctrl K</kbd>
+          <kbd class="d-kbd">Ctrl F</kbd>
         </form>
         <div id="d-search-popover" class="d-search-popover hidden" role="listbox" aria-label="搜尋結果">
           <div class="d-search-pop-head">
@@ -58,6 +59,7 @@
           <span id="d-font-val" class="d-font-val">16</span>
           <button id="d-font-inc" class="d-top-btn compact" type="button" aria-label="放大字體">A+</button>
         </div>
+        <button id="d-hl-colors-btn" class="d-top-btn" type="button" title="自訂劃重點顏色與標籤">🖍️ 重點色</button>
         <button id="d-theme-toggle" class="d-top-btn" type="button" title="切換淺色／深色／跟隨系統">🌗 主題</button>
         <button id="d-force-update" class="d-top-btn" type="button" title="檢查並同步離線資料">🔄 更新</button>
         <a class="d-top-btn" href="./index.html" title="切換回手機版介面">📱 手機版</a>
@@ -68,7 +70,7 @@
     <!-- 三欄主工作區 -->
     <div class="d-workbench">
       <!-- 左側導覽與編章節目錄樹 -->
-      <aside class="d-sidebar" aria-label="功能導覽與法典目錄">
+      <aside id="d-sidebar" class="d-sidebar" aria-label="功能導覽與法典目錄">
         <nav class="d-nav-list">
           <button class="d-nav-item active" data-section="laws" type="button">
             <span>📖 法規查詢</span>
@@ -88,7 +90,7 @@
         <div id="d-sidebar-dynamic" class="d-sidebar-dynamic"></div>
 
         <div class="d-sidebar-footer">
-          <div class="d-shortcut-hint">快捷鍵：<code>Ctrl+K</code> 搜尋 · <code>Esc</code> 收合</div>
+          <div class="d-shortcut-hint">快捷鍵：<code>Ctrl+F</code> 搜尋 · <code>Esc</code> 收合</div>
           <div class="d-credit">by阿卓&amp;她的antigravity hydrogen high</div>
         </div>
       </aside>
@@ -115,15 +117,32 @@
     </div>
   </div>
 
-  <!-- 四色劃重點浮動工具列 -->
+  <!-- 四色劃重點浮動工具列（支援自訂顏色） -->
   <div id="d-highlight-popover" class="d-highlight-popover hidden" role="toolbar" aria-label="劃重點工具">
     <div id="d-hl-add-group" class="d-hl-color-group">
-      <button class="d-hl-color-btn" type="button" data-hl-color="yellow" title="黃色：重點"><span class="hl-swatch yellow"></span>重點</button>
-      <button class="d-hl-color-btn" type="button" data-hl-color="red" title="紅色：要件"><span class="hl-swatch red"></span>要件</button>
-      <button class="d-hl-color-btn" type="button" data-hl-color="blue" title="藍色：爭點"><span class="hl-swatch blue"></span>爭點</button>
-      <button class="d-hl-color-btn" type="button" data-hl-color="green" title="綠色：實務"><span class="hl-swatch green"></span>實務</button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="yellow" title="自訂重點色 1"><span class="hl-swatch yellow"></span><span class="hl-btn-text">重點</span></button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="red" title="自訂重點色 2"><span class="hl-swatch red"></span><span class="hl-btn-text">要件</span></button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="blue" title="自訂重點色 3"><span class="hl-swatch blue"></span><span class="hl-btn-text">爭點</span></button>
+      <button class="d-hl-color-btn" type="button" data-hl-color="green" title="自訂重點色 4"><span class="hl-swatch green"></span><span class="hl-btn-text">實務</span></button>
+      <button id="d-hl-config" class="d-hl-color-btn" type="button" title="自訂劃重點顏色" aria-label="自訂劃重點顏色">⚙</button>
     </div>
     <button id="d-hl-remove" class="d-hl-remove-btn hidden" type="button">移除重點</button>
+  </div>
+
+  <!-- 劃重點顏色自訂彈窗 -->
+  <div id="d-hl-modal-overlay" class="d-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="d-hl-modal-title">
+    <div class="d-modal-card">
+      <div class="d-modal-head">
+        <h3 id="d-hl-modal-title">🖍️ 自訂劃重點顏色與標籤</h3>
+        <button id="d-hl-modal-close" class="d-chip-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <p class="d-modal-desc">可自由調整四組重點色票與名稱（與手機版自動共用）：</p>
+      <div id="d-hl-editor-list" class="d-hl-editor-list"></div>
+      <div class="d-modal-foot">
+        <button id="d-hl-reset-colors" class="d-btn-secondary" type="button">重設預設顏色</button>
+        <button id="d-hl-modal-done" class="d-btn-primary" type="button">完成</button>
+      </div>
+    </div>
   </div>
 
   <!-- Toast 輕量提示 -->

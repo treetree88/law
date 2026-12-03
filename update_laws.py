@@ -932,6 +932,20 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def current_version_string() -> str:
+    """讀取既有版本號（如 26.4.1），不遞增。"""
+    ver_path = DATA_DIR / "version.json"
+    if ver_path.exists():
+        try:
+            prev = json.loads(ver_path.read_text(encoding="utf-8"))
+            prev_ver = str(prev.get("version") or "").strip().lstrip("vV")
+            if prev_ver:
+                return prev_ver
+        except Exception:
+            pass
+    return "26.4.1"
+
+
 def next_version_string() -> str:
     """讀取既有版本號（如 26.1.4）並將最後一位遞增為 26.1.5。"""
     ver_path = DATA_DIR / "version.json"
@@ -944,7 +958,7 @@ def next_version_string() -> str:
                 return f"{m.group(1)}.{int(m.group(2)) + 1}"
         except Exception:
             pass
-    return "26.1.4"
+    return "26.4.1"
 
 
 def write_version_file(
@@ -953,14 +967,22 @@ def write_version_file(
     interp_stats: dict[str, Any],
     reason_stats: dict[str, Any] | None = None,
     version_override: str | None = None,
+    keep_version: bool = False,
 ) -> None:
     print("[4/4] 正在寫入版本與中繼資訊 (version.json)...")
     now_utc = now_dt.astimezone(timezone.utc)
     now_tpe = now_dt.astimezone(TZ_TAIPEI)
     rstats = reason_stats or {"reasons_laws": 0, "reasons_articles": 0}
 
+    if version_override:
+        resolved_version = version_override.lstrip("vV")
+    elif keep_version:
+        resolved_version = current_version_string()
+    else:
+        resolved_version = next_version_string()
+
     version_doc = {
-        "version": version_override.lstrip("vV") if version_override else next_version_string(),
+        "version": resolved_version,
         "updated_at_utc": now_utc.isoformat().replace("+00:00", "Z"),
         "updated_at_taipei": now_tpe.isoformat(),
         "law_dataset_update_date": law_stats["source_update_date"],
@@ -1011,7 +1033,12 @@ def main() -> int:
     parser.add_argument(
         "--set-version",
         default=None,
-        help="指定版本號（如 26.4.0），未指定則自動遞增最後一位",
+        help="指定版本號（如 26.4.1），未指定則自動遞增最後一位",
+    )
+    parser.add_argument(
+        "--keep-version",
+        action="store_true",
+        help="維持目前版本號不變，僅更新法規資料與最後更新時間（供定時排程使用）",
     )
     args = parser.parse_args()
 
@@ -1043,7 +1070,14 @@ def main() -> int:
         interp_stats = fetch_and_process_interpretations(now_iso, full_refresh=args.full_refresh)
         reason_stats = fetch_and_process_legislative_reasons(now_iso, full_refresh=args.full_refresh)
 
-    write_version_file(now_dt, law_stats, interp_stats, reason_stats=reason_stats, version_override=args.set_version)
+    write_version_file(
+        now_dt,
+        law_stats,
+        interp_stats,
+        reason_stats=reason_stats,
+        version_override=args.set_version,
+        keep_version=args.keep_version,
+    )
     print("全部資料同步完成！")
     return 0
 

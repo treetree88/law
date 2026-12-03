@@ -69,13 +69,14 @@
       <div id="chapter-rail-bubble" class="chapter-rail-bubble hidden"></div>
     </main>
 
-    <!-- 劃重點浮動操作條（支援四色標籤分類） -->
+    <!-- 劃重點浮動操作條（支援四色標籤分類與自訂顏色） -->
     <div id="highlight-popover" class="highlight-popover hidden" role="toolbar" aria-label="劃重點工具">
       <div id="hl-add-group" class="hl-color-group">
-        <button class="hl-color-btn" type="button" data-hl-color="yellow" title="黃色：重點"><span class="hl-swatch yellow"></span>重點</button>
-        <button class="hl-color-btn" type="button" data-hl-color="red" title="紅色：要件"><span class="hl-swatch red"></span>要件</button>
-        <button class="hl-color-btn" type="button" data-hl-color="blue" title="藍色：爭點"><span class="hl-swatch blue"></span>爭點</button>
-        <button class="hl-color-btn" type="button" data-hl-color="green" title="綠色：實務"><span class="hl-swatch green"></span>實務</button>
+        <button class="hl-color-btn" type="button" data-hl-color="yellow" title="自訂重點色 1"><span class="hl-swatch yellow"></span><span class="hl-btn-text">重點</span></button>
+        <button class="hl-color-btn" type="button" data-hl-color="red" title="自訂重點色 2"><span class="hl-swatch red"></span><span class="hl-btn-text">要件</span></button>
+        <button class="hl-color-btn" type="button" data-hl-color="blue" title="自訂重點色 3"><span class="hl-swatch blue"></span><span class="hl-btn-text">爭點</span></button>
+        <button class="hl-color-btn" type="button" data-hl-color="green" title="自訂重點色 4"><span class="hl-swatch green"></span><span class="hl-btn-text">實務</span></button>
+        <button id="btn-hl-config" class="hl-color-btn" type="button" title="自訂劃重點顏色" aria-label="自訂劃重點顏色">⚙</button>
       </div>
       <button id="btn-hl-remove" class="hl-pop-btn danger hidden" type="button">移除重點</button>
     </div>
@@ -181,6 +182,13 @@
           <input id="font-size-range" type="range" min="14" max="24" step="1" value="17" />
           <button id="btn-font-inc" class="font-step-btn" type="button">A+</button>
         </div>
+      </div>
+      <div id="settings-hl-colors-group" class="setting-group">
+        <div class="setting-row" style="margin-bottom: 8px;">
+          <label class="setting-label" style="margin-bottom: 0;">劃重點顏色與標籤</label>
+          <button id="btn-reset-hl-colors" class="chip-btn" type="button">重設預設</button>
+        </div>
+        <div id="settings-hl-editor" class="hl-editor-grid"></div>
       </div>
       <div id="settings-law-color-group" class="setting-group hidden">
         <label id="settings-law-color-label" class="setting-label">本法色彩標籤</label>

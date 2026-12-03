@@ -1041,58 +1041,58 @@ mark.hl {
   border-radius: 3px;
 }
 
-/* 使用者「劃重點」多色標記 */
+/* 使用者「劃重點」多色標記（支援自訂色票變數） */
 mark.user-hl {
-  background: var(--user-hl-bg);
+  background: var(--hl-yellow-bg, var(--user-hl-bg));
   color: inherit;
-  border-bottom: 1.5px solid var(--user-hl-border);
+  border-bottom: 1.5px solid var(--hl-yellow-border, var(--user-hl-border));
   border-radius: 3px;
   padding: 1px 0;
   cursor: pointer;
 }
 
 mark.user-hl[data-hl-color="red"] {
-  background: rgba(239, 68, 68, 0.22);
-  border-bottom-color: rgba(220, 38, 38, 0.65);
+  background: var(--hl-red-bg, rgba(239, 68, 68, 0.22));
+  border-bottom-color: var(--hl-red-border, rgba(220, 38, 38, 0.65));
 }
 
 mark.user-hl[data-hl-color="blue"] {
-  background: rgba(59, 130, 246, 0.22);
-  border-bottom-color: rgba(37, 99, 235, 0.65);
+  background: var(--hl-blue-bg, rgba(59, 130, 246, 0.22));
+  border-bottom-color: var(--hl-blue-border, rgba(37, 99, 235, 0.65));
 }
 
 mark.user-hl[data-hl-color="green"] {
-  background: rgba(34, 197, 94, 0.22);
-  border-bottom-color: rgba(22, 163, 74, 0.65);
+  background: var(--hl-green-bg, rgba(34, 197, 94, 0.22));
+  border-bottom-color: var(--hl-green-border, rgba(22, 163, 74, 0.65));
 }
 
 :root[data-theme="dark"] mark.user-hl[data-hl-color="red"] {
-  background: rgba(239, 68, 68, 0.34);
-  border-bottom-color: rgba(248, 113, 113, 0.78);
+  background: var(--hl-red-bg-dark, rgba(239, 68, 68, 0.34));
+  border-bottom-color: var(--hl-red-border, rgba(248, 113, 113, 0.78));
 }
 
 :root[data-theme="dark"] mark.user-hl[data-hl-color="blue"] {
-  background: rgba(59, 130, 246, 0.34);
-  border-bottom-color: rgba(96, 165, 250, 0.78);
+  background: var(--hl-blue-bg-dark, rgba(59, 130, 246, 0.34));
+  border-bottom-color: var(--hl-blue-border, rgba(96, 165, 250, 0.78));
 }
 
 :root[data-theme="dark"] mark.user-hl[data-hl-color="green"] {
-  background: rgba(34, 197, 94, 0.32);
-  border-bottom-color: rgba(74, 222, 128, 0.78);
+  background: var(--hl-green-bg-dark, rgba(34, 197, 94, 0.32));
+  border-bottom-color: var(--hl-green-border, rgba(74, 222, 128, 0.78));
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] mark.user-hl[data-hl-color="red"] {
-    background: rgba(239, 68, 68, 0.34);
-    border-bottom-color: rgba(248, 113, 113, 0.78);
+    background: var(--hl-red-bg-dark, rgba(239, 68, 68, 0.34));
+    border-bottom-color: var(--hl-red-border, rgba(248, 113, 113, 0.78));
   }
   :root[data-theme="auto"] mark.user-hl[data-hl-color="blue"] {
-    background: rgba(59, 130, 246, 0.34);
-    border-bottom-color: rgba(96, 165, 250, 0.78);
+    background: var(--hl-blue-bg-dark, rgba(59, 130, 246, 0.34));
+    border-bottom-color: var(--hl-blue-border, rgba(96, 165, 250, 0.78));
   }
   :root[data-theme="auto"] mark.user-hl[data-hl-color="green"] {
-    background: rgba(34, 197, 94, 0.32);
-    border-bottom-color: rgba(74, 222, 128, 0.78);
+    background: var(--hl-green-bg-dark, rgba(34, 197, 94, 0.32));
+    border-bottom-color: var(--hl-green-border, rgba(74, 222, 128, 0.78));
   }
 }
 
@@ -1155,10 +1155,54 @@ mark.user-hl.hl-flash {
   flex-shrink: 0;
 }
 
-.hl-swatch.yellow { background: #facc15; }
-.hl-swatch.red { background: #f87171; }
-.hl-swatch.blue { background: #60a5fa; }
-.hl-swatch.green { background: #4ade80; }
+.hl-swatch.yellow { background: var(--hl-yellow-dot, #facc15); }
+.hl-swatch.red { background: var(--hl-red-dot, #f87171); }
+.hl-swatch.blue { background: var(--hl-blue-dot, #60a5fa); }
+.hl-swatch.green { background: var(--hl-green-dot, #4ade80); }
+
+/* v26.4.1：劃重點自訂色盤編輯器 */
+.hl-editor-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hl-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.hl-color-picker {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hl-label-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  padding: 4px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.modal-card {
+  max-height: 88dvh;
+  overflow-y: auto;
+}
 
 .hl-pop-btn {
   border: none;

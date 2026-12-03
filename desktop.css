@@ -652,7 +652,7 @@ button, input, textarea {
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0.65;
+  opacity: 0.78;
   cursor: pointer;
   font-size: 11px;
   padding: 1px 4px;
@@ -660,7 +660,7 @@ button, input, textarea {
   display: none;
 }
 
-.d-tab:hover .d-tab-close,
+/* 僅在「目前所在分頁」顯示關閉叉叉（滑鼠移過非使用中分頁不顯示） */
 .d-tab.active .d-tab-close {
   display: inline-flex;
   align-items: center;
@@ -668,7 +668,21 @@ button, input, textarea {
 
 .d-tab-close:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* 拖曳分頁排序視覺回饋 */
+.d-tab.dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.d-tab.drag-over-left {
+  box-shadow: -3px 0 0 0 var(--accent);
+}
+
+.d-tab.drag-over-right {
+  box-shadow: 3px 0 0 0 var(--accent);
 }
 
 .d-center-scroll {
@@ -1022,27 +1036,27 @@ mark.hl {
 }
 
 mark.user-hl {
-  background: var(--user-hl-bg);
+  background: var(--hl-yellow-bg, var(--user-hl-bg));
   color: inherit;
-  border-bottom: 1.5px solid var(--user-hl-border);
+  border-bottom: 1.5px solid var(--hl-yellow-border, var(--user-hl-border));
   border-radius: 3px;
   padding: 1px 0;
   cursor: pointer;
 }
 
 mark.user-hl[data-hl-color="red"] {
-  background: rgba(239, 68, 68, 0.22);
-  border-bottom-color: rgba(220, 38, 38, 0.68);
+  background: var(--hl-red-bg, rgba(239, 68, 68, 0.22));
+  border-bottom-color: var(--hl-red-border, rgba(220, 38, 38, 0.68));
 }
 
 mark.user-hl[data-hl-color="blue"] {
-  background: rgba(59, 130, 246, 0.22);
-  border-bottom-color: rgba(37, 99, 235, 0.68);
+  background: var(--hl-blue-bg, rgba(59, 130, 246, 0.22));
+  border-bottom-color: var(--hl-blue-border, rgba(37, 99, 235, 0.68));
 }
 
 mark.user-hl[data-hl-color="green"] {
-  background: rgba(34, 197, 94, 0.22);
-  border-bottom-color: rgba(22, 163, 74, 0.68);
+  background: var(--hl-green-bg, rgba(34, 197, 94, 0.22));
+  border-bottom-color: var(--hl-green-border, rgba(22, 163, 74, 0.68));
 }
 
 mark.user-hl.hl-flash {
@@ -1061,10 +1075,103 @@ mark.user-hl.hl-flash {
   display: inline-block;
   flex-shrink: 0;
 }
-.hl-swatch.yellow { background: #facc15; }
-.hl-swatch.red { background: #f87171; }
-.hl-swatch.blue { background: #60a5fa; }
-.hl-swatch.green { background: #4ade80; }
+.hl-swatch.yellow { background: var(--hl-yellow-dot, #facc15); }
+.hl-swatch.red { background: var(--hl-red-dot, #f87171); }
+.hl-swatch.blue { background: var(--hl-blue-dot, #60a5fa); }
+.hl-swatch.green { background: var(--hl-green-dot, #4ade80); }
+
+/* 劃重點自訂顏色彈窗 */
+.d-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.46);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.d-modal-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: var(--shadow-lg);
+}
+
+.d-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.d-modal-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.d-modal-desc {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.d-hl-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.d-hl-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.d-hl-color-picker {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.d-hl-label-input {
+  width: 96px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-surface);
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.d-hl-preview-sample {
+  flex: 1;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.d-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 
 /* 釋字、書籤、擴充庫清單元件 */
 .d-toolbar-card {
