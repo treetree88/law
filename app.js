@@ -415,8 +415,7 @@
     const verTime = formatVersionTime(state.version);
     dom.versionBadge.textContent = `v${state.version.version} · ${c.total_laws || state.lawIndex.length} 法 / ${c.total_interpretations || state.interps.length} 釋`;
     dom.settingsDataInfo.textContent =
-      `目前版本：v${state.version.version}\n` +
-      `雲端更新時間：${verTime}\n` +
+      `目前版本：v${state.version.version}（${verTime}）\n` +
       `法規資料基準日：${state.version.law_dataset_update_date || '-'}\n` +
       `已快取核心法典 ${state.coreLaws.length} 部、擴充法規 ${state.extraLawsMap.size} 部、釋字/憲判 ${state.interps.length} 筆。`;
   }

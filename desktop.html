@@ -54,15 +54,8 @@
           rel="noopener noreferrer"
           title="意見反饋"
         >💬 反饋</a>
-        <div class="d-font-group" title="調整條文字體大小">
-          <button id="d-font-dec" class="d-top-btn compact" type="button" aria-label="縮小字體">A-</button>
-          <span id="d-font-val" class="d-font-val">16</span>
-          <button id="d-font-inc" class="d-top-btn compact" type="button" aria-label="放大字體">A+</button>
-        </div>
-        <button id="d-hl-colors-btn" class="d-top-btn" type="button" title="自訂劃重點顏色與標籤">🖍️ 重點色</button>
-        <button id="d-theme-toggle" class="d-top-btn" type="button" title="切換淺色／深色／跟隨系統">🌗 主題</button>
-        <button id="d-force-update" class="d-top-btn" type="button" title="檢查並同步離線資料">🔄 更新</button>
         <a class="d-top-btn" href="./index.html" title="切換回手機版介面">📱 手機版</a>
+        <button id="d-settings-btn" class="d-top-btn d-aa-btn" type="button" title="閱讀外觀、劃重點顏色與離線資料設定" aria-label="外觀與設定">Aa</button>
         <button id="d-toggle-right" class="d-top-btn active" type="button" title="顯示或隱藏右側對照與筆記欄">◫ 對照欄</button>
       </div>
     </header>
@@ -91,7 +84,6 @@
 
         <div class="d-sidebar-footer">
           <div class="d-shortcut-hint">快捷鍵：<code>Ctrl+F</code> 搜尋 · <code>Esc</code> 收合</div>
-          <div class="d-credit">by阿卓&amp;她的antigravity hydrogen high</div>
         </div>
       </aside>
 
@@ -129,19 +121,50 @@
     <button id="d-hl-remove" class="d-hl-remove-btn hidden" type="button">移除重點</button>
   </div>
 
-  <!-- 劃重點顏色自訂彈窗 -->
-  <div id="d-hl-modal-overlay" class="d-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="d-hl-modal-title">
-    <div class="d-modal-card">
+  <!-- 閱讀外觀與離線資料設定彈窗（Aa，收納字體、深淺色、劃重點自訂色盤、資料更新與署名） -->
+  <div id="d-settings-overlay" class="d-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="d-settings-title">
+    <div class="d-modal-card d-settings-card">
       <div class="d-modal-head">
-        <h3 id="d-hl-modal-title">🖍️ 自訂劃重點顏色與標籤</h3>
-        <button id="d-hl-modal-close" class="d-chip-btn" type="button" aria-label="關閉">✕</button>
+        <h3 id="d-settings-title">閱讀外觀設定</h3>
+        <button id="d-settings-close" class="d-chip-btn" type="button" aria-label="關閉">✕</button>
       </div>
-      <p class="d-modal-desc">可自由調整四組重點色票與名稱（與手機版自動共用）：</p>
-      <div id="d-hl-editor-list" class="d-hl-editor-list"></div>
-      <div class="d-modal-foot">
-        <button id="d-hl-reset-colors" class="d-btn-secondary" type="button">重設預設顏色</button>
-        <button id="d-hl-modal-done" class="d-btn-primary" type="button">完成</button>
+
+      <div class="d-setting-group">
+        <label class="d-setting-label">外觀模式</label>
+        <div id="d-theme-segmented" class="d-segmented">
+          <button type="button" data-theme-val="auto">跟隨系統</button>
+          <button type="button" data-theme-val="light">淺色</button>
+          <button type="button" data-theme-val="dark">深色</button>
+        </div>
       </div>
+
+      <div class="d-setting-group">
+        <div class="d-setting-row">
+          <label class="d-setting-label" for="d-font-range" style="margin-bottom:0;">條文字體大小</label>
+          <span id="d-font-val" class="d-setting-val">16px</span>
+        </div>
+        <div class="d-font-slider-row">
+          <button id="d-font-dec" class="d-btn-secondary" type="button">A-</button>
+          <input id="d-font-range" type="range" min="13" max="24" step="1" value="16" />
+          <button id="d-font-inc" class="d-btn-secondary" type="button">A+</button>
+        </div>
+      </div>
+
+      <div id="d-hl-settings-section" class="d-setting-group">
+        <div class="d-setting-row">
+          <label class="d-setting-label" style="margin-bottom:0;">劃重點顏色與標籤（與手機版同步）</label>
+          <button id="d-hl-reset-colors" class="d-chip-btn" type="button">重設預設</button>
+        </div>
+        <div id="d-hl-editor-list" class="d-hl-editor-list" style="margin-top:8px; margin-bottom:0;"></div>
+      </div>
+
+      <div class="d-setting-group">
+        <label class="d-setting-label">離線資料庫狀態</label>
+        <p id="d-settings-data-info" class="d-setting-muted"></p>
+        <button id="d-force-update" class="d-btn-primary" style="width:100%; height:38px;" type="button">檢查並手動更新離線資料</button>
+      </div>
+
+      <div class="d-settings-credit">by阿卓&amp;她的antigravity hydrogen high</div>
     </div>
   </div>
 

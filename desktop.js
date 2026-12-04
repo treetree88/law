@@ -106,11 +106,15 @@
     searchSummary: document.getElementById('d-search-summary'),
     searchResults: document.getElementById('d-search-results'),
     searchClose: document.getElementById('d-search-close'),
+    settingsBtn: document.getElementById('d-settings-btn'),
+    settingsOverlay: document.getElementById('d-settings-overlay'),
+    settingsClose: document.getElementById('d-settings-close'),
+    themeButtons: Array.from(document.querySelectorAll('#d-theme-segmented button')),
     fontDec: document.getElementById('d-font-dec'),
     fontInc: document.getElementById('d-font-inc'),
+    fontRange: document.getElementById('d-font-range'),
     fontVal: document.getElementById('d-font-val'),
-    hlColorsBtn: document.getElementById('d-hl-colors-btn'),
-    themeToggle: document.getElementById('d-theme-toggle'),
+    settingsDataInfo: document.getElementById('d-settings-data-info'),
     forceUpdate: document.getElementById('d-force-update'),
     toggleRight: document.getElementById('d-toggle-right'),
     navItems: Array.from(document.querySelectorAll('.d-nav-item')),
@@ -128,9 +132,7 @@
     hlAddGroup: document.getElementById('d-hl-add-group'),
     hlConfig: document.getElementById('d-hl-config'),
     hlRemove: document.getElementById('d-hl-remove'),
-    hlModalOverlay: document.getElementById('d-hl-modal-overlay'),
-    hlModalClose: document.getElementById('d-hl-modal-close'),
-    hlModalDone: document.getElementById('d-hl-modal-done'),
+    hlSettingsSection: document.getElementById('d-hl-settings-section'),
     hlEditorList: document.getElementById('d-hl-editor-list'),
     hlResetColors: document.getElementById('d-hl-reset-colors'),
     toast: document.getElementById('d-toast')
@@ -151,15 +153,15 @@
     state.theme = theme;
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem(STORAGE_KEYS.THEME, theme);
-    const labelMap = { auto: '🌗 系統', light: '☀️ 淺色', dark: '🌙 深色' };
-    dom.themeToggle.textContent = labelMap[theme] || '🌗 主題';
+    dom.themeButtons?.forEach((btn) => btn.classList.toggle('active', btn.dataset.themeVal === theme));
   }
 
   function applyFontSize(size) {
     const clamped = Math.min(24, Math.max(13, Number(size) || 16));
     state.fontSize = clamped;
     document.documentElement.style.setProperty('--article-font-size', `${clamped}px`);
-    dom.fontVal.textContent = String(clamped);
+    if (dom.fontVal) dom.fontVal.textContent = `${clamped}px`;
+    if (dom.fontRange) dom.fontRange.value = String(clamped);
     localStorage.setItem(STORAGE_KEYS.FONT_SIZE, String(clamped));
   }
 
@@ -233,14 +235,18 @@
     }).join('');
   }
 
-  function openHlColorModal() {
+  function openSettingsModal(scrollToHighlights = false) {
     hideHighlightPopover();
+    updateVersionUI();
     renderHlColorModal();
-    dom.hlModalOverlay?.classList.remove('hidden');
+    dom.settingsOverlay?.classList.remove('hidden');
+    if (scrollToHighlights && dom.hlSettingsSection) {
+      requestAnimationFrame(() => dom.hlSettingsSection.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
   }
 
-  function closeHlColorModal() {
-    dom.hlModalOverlay?.classList.add('hidden');
+  function closeSettingsModal() {
+    dom.settingsOverlay?.classList.add('hidden');
   }
 
   function initPreferences() {
@@ -278,16 +284,23 @@
     const dt = new Date(raw);
     if (Number.isNaN(dt.getTime())) return raw;
     const pad = (n) => String(n).padStart(2, '0');
-    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    return `${dt.getFullYear()}/${pad(dt.getMonth() + 1)}/${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
   }
 
   function updateVersionUI() {
     const ver = state.version;
     const lawCount = state.lawIndex.length || state.coreLaws.length;
     const interpCount = state.interps.length;
+    const verTime = ver ? formatVersionTime(ver) : '';
     dom.versionBadge.textContent = ver
-      ? `v${ver.version} · ${lawCount} 法 / ${interpCount} 釋 · 更新 ${formatVersionTime(ver)}`
+      ? `v${ver.version}（${verTime}）· ${lawCount} 法 / ${interpCount} 釋`
       : `${lawCount} 法 / ${interpCount} 釋`;
+    if (dom.settingsDataInfo && ver) {
+      dom.settingsDataInfo.textContent =
+        `目前版本：v${ver.version}（${verTime}）\n` +
+        `法規資料基準日：${ver.law_dataset_update_date || '-'}\n` +
+        `已快取核心法典 ${state.coreLaws.length} 部、擴充法規 ${state.extraLawsMap.size} 部、釋字/憲判 ${interpCount} 筆。`;
+    }
     dom.navBmCount.textContent = String(state.bookmarksMap.size + state.highlightsById.size);
   }
 
@@ -734,7 +747,7 @@
             ? `<span class="d-tab-dot" ${t.pcode ? `data-law-color="${getLawColor(t.pcode)}"` : ''}></span>`
             : '';
         return `
-          <div class="d-tab ${isActive ? 'active' : ''}" role="tab" draggable="true" data-tab-id="${t.id}" title="${TwLawParser.escapeHtml(t.title)}（可拖曳排序）">
+          <div class="d-tab ${isActive ? 'active' : ''}" role="tab" data-tab-id="${t.id}" title="${TwLawParser.escapeHtml(t.title)}（可按住拖曳排序）">
             ${dotHtml}
             <span>${TwLawParser.escapeHtml(t.title)}</span>
             <button class="d-tab-close" type="button" data-close-tab="${t.id}" aria-label="關閉分頁">✕</button>
@@ -809,13 +822,17 @@
           : '<div class="d-empty" style="padding:16px 8px;">本法未分編章節</div>';
 
         dom.sidebarDynamic.innerHTML = `
-          <div class="d-side-section-title">
-            <span>📑 ${TwLawParser.escapeHtml(law.name)}</span>
+          <div class="d-side-sticky-head">
+            <input id="d-inlaw-filter" class="d-inlaw-search" type="search"
+              value="${TwLawParser.escapeHtml(state.inLawFilter)}"
+              placeholder="本法內速跳條號或篩選關鍵字..." />
+            <div class="d-side-section-title">
+              <span>📑 ${TwLawParser.escapeHtml(law.name)}</span>
+            </div>
           </div>
-          <input id="d-inlaw-filter" class="d-inlaw-search" type="search"
-            value="${TwLawParser.escapeHtml(state.inLawFilter)}"
-            placeholder="本法內速跳條號或篩選關鍵字..." />
-          <div id="d-chapter-tree">${treeHtml}</div>
+          <div class="d-side-tree-scroll">
+            <div id="d-chapter-tree">${treeHtml}</div>
+          </div>
         `;
 
         const inlawInput = document.getElementById('d-inlaw-filter');
@@ -850,20 +867,24 @@
       .filter(Boolean);
 
     dom.sidebarDynamic.innerHTML = `
-      <div class="d-side-section-title">
-        <span>📌 置頂法典快速開啟</span>
-        <span>${pinned.length} 部</span>
+      <div class="d-side-sticky-head">
+        <div class="d-side-section-title">
+          <span>📌 置頂法典快速開啟</span>
+          <span style="color:var(--text-muted); font-weight:600;">${pinned.length} 部</span>
+        </div>
       </div>
-      ${pinned
-        .map(
-          (law) => `
-          <div class="d-quick-law-item" data-open-pcode="${TwLawParser.escapeHtml(law.pcode)}">
-            <span class="d-tab-dot" data-law-color="${getLawColor(law.pcode)}"></span>
-            <span>${TwLawParser.escapeHtml(law.name)}</span>
-          </div>
-        `
-        )
-        .join('')}
+      <div class="d-side-tree-scroll">
+        ${pinned
+          .map(
+            (law) => `
+            <div class="d-quick-law-item" data-open-pcode="${TwLawParser.escapeHtml(law.pcode)}">
+              <span class="d-tab-dot" data-law-color="${getLawColor(law.pcode)}"></span>
+              <span>${TwLawParser.escapeHtml(law.name)}</span>
+            </div>
+          `
+          )
+          .join('')}
+      </div>
     `;
   }
 
@@ -1129,7 +1150,11 @@
     });
   }
 
-  function renderInterpList(tab) {
+  function updateInterpListBody(tab) {
+    const bodyEl = document.getElementById('d-interp-list-body');
+    const countEl = document.getElementById('d-interp-count-pill');
+    if (!bodyEl) return;
+
     const typeFilter = tab.interpTypeFilter || 'all';
     const q = (tab.interpFilterText || '').trim().toLowerCase();
     const filtered = [...state.interps].reverse().filter((it) => {
@@ -1139,23 +1164,10 @@
     });
     const limit = tab.interpLimit || 50;
     const visible = filtered.slice(0, limit);
+    if (countEl) countEl.textContent = `${filtered.length} 筆`;
 
-    dom.mainContent.innerHTML = `
-      <div class="d-toolbar-card">
-        <div class="d-toolbar-row">
-          <h2>大法官解釋與憲法法庭判決</h2>
-          <span class="law-meta-pill accent">${filtered.length} 筆</span>
-        </div>
-        <div class="d-filter-chips">
-          <button class="d-chip-btn ${typeFilter === 'all' ? 'active' : ''}" data-interp-type="all" type="button">全部 (${state.interps.length})</button>
-          <button class="d-chip-btn ${typeFilter === '憲判字' ? 'active' : ''}" data-interp-type="憲判字" type="button">憲判字</button>
-          <button class="d-chip-btn ${typeFilter === '釋字' ? 'active' : ''}" data-interp-type="釋字" type="button">釋字</button>
-        </div>
-        <input id="d-interp-search" class="d-inline-input" type="search"
-          value="${TwLawParser.escapeHtml(tab.interpFilterText || '')}"
-          placeholder="篩選字號、案名、爭點或關鍵字..." />
-      </div>
-      ${visible
+    bodyEl.innerHTML =
+      (visible
         .map(
           (it) => `
           <div class="d-list-card" data-open-interp="${TwLawParser.escapeHtml(it.id)}">
@@ -1168,26 +1180,54 @@
           </div>
         `
         )
-        .join('') || '<div class="d-empty">查無符合條件的釋字或憲判字</div>'}
-      ${filtered.length > limit ? `<button id="d-interp-more" class="d-load-more" type="button">顯示更多（尚有 ${filtered.length - limit} 筆）</button>` : ''}
-    `;
+        .join('') || '<div class="d-empty">查無符合條件的釋字或憲判字</div>') +
+      (filtered.length > limit ? `<button id="d-interp-more" class="d-load-more" type="button">顯示更多（尚有 ${filtered.length - limit} 筆）</button>` : '');
 
-    const input = document.getElementById('d-interp-search');
-    input?.addEventListener('input', (e) => {
-      tab.interpFilterText = e.target.value;
-      tab.interpLimit = 50;
-      persistTabs();
-      renderInterpList(tab);
-      const nextInput = document.getElementById('d-interp-search');
-      if (nextInput) {
-        nextInput.focus();
-        nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
-      }
-    });
     document.getElementById('d-interp-more')?.addEventListener('click', () => {
       tab.interpLimit = (tab.interpLimit || 50) + 60;
-      renderInterpList(tab);
+      updateInterpListBody(tab);
     });
+  }
+
+  function renderInterpList(tab) {
+    const typeFilter = tab.interpTypeFilter || 'all';
+    const existingInput = document.getElementById('d-interp-search');
+    if (!existingInput) {
+      dom.mainContent.innerHTML = `
+        <div class="d-toolbar-card">
+          <div class="d-toolbar-row">
+            <h2>大法官解釋與憲法法庭判決</h2>
+            <span id="d-interp-count-pill" class="law-meta-pill accent"></span>
+          </div>
+          <div class="d-filter-chips">
+            <button class="d-chip-btn ${typeFilter === 'all' ? 'active' : ''}" data-interp-type="all" type="button">全部 (${state.interps.length})</button>
+            <button class="d-chip-btn ${typeFilter === '憲判字' ? 'active' : ''}" data-interp-type="憲判字" type="button">憲判字</button>
+            <button class="d-chip-btn ${typeFilter === '釋字' ? 'active' : ''}" data-interp-type="釋字" type="button">釋字</button>
+          </div>
+          <input id="d-interp-search" class="d-inline-input" type="search"
+            value="${TwLawParser.escapeHtml(tab.interpFilterText || '')}"
+            placeholder="篩選字號、案名、爭點或關鍵字..." />
+        </div>
+        <div id="d-interp-list-body"></div>
+      `;
+
+      document.getElementById('d-interp-search')?.addEventListener('input', (e) => {
+        const cur = getActiveTab();
+        if (!cur || cur.kind !== 'interps') return;
+        cur.interpFilterText = e.target.value;
+        cur.interpLimit = 50;
+        persistTabs();
+        updateInterpListBody(cur);
+      });
+    } else {
+      dom.mainContent.querySelectorAll('[data-interp-type]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.interpType === typeFilter);
+      });
+      if (document.activeElement !== existingInput) {
+        existingInput.value = tab.interpFilterText || '';
+      }
+    }
+    updateInterpListBody(tab);
   }
 
   function renderInterpDetail(tab) {
@@ -1266,10 +1306,18 @@
     showToast(`已匯出 ${bms.length} 筆書籤與 ${hls.length} 筆重點`);
   }
 
-  function renderBookmarksView() {
+  function updateBookmarksListBody() {
+    const bodyEl = document.getElementById('d-bm-list-body');
+    if (!bodyEl) return;
+
     const allBms = Array.from(state.bookmarksMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     const allHls = Array.from(state.highlightsById.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const q = state.bookmarkSearch.trim().toLowerCase();
+
+    const bmChip = dom.mainContent.querySelector('[data-bm-filter="all"]');
+    const hlChip = dom.mainContent.querySelector('[data-bm-filter="highlights"]');
+    if (bmChip) bmChip.textContent = `書籤 (${allBms.length})`;
+    if (hlChip) hlChip.textContent = `劃重點 (${allHls.length})`;
 
     const reminderHtml = shouldShowBackupReminder()
       ? `<div class="backup-reminder-banner">
@@ -1316,7 +1364,7 @@
                 <div class="d-list-card-row" style="margin-bottom:6px;">
                   <strong style="color:var(--accent-text);">${TwLawParser.escapeHtml(h.label || h.targetKey)}</strong>
                   <div style="display:flex; align-items:center; gap:6px;">
-                    <span class="law-meta-pill"><span class="hl-swatch ${c}" style="vertical-align:middle; margin-right:4px;"></span>${HL_COLORS[c].label}</span>
+                    <span class="law-meta-pill"><span class="hl-swatch ${c}" style="vertical-align:middle; margin-right:4px;"></span>${TwLawParser.escapeHtml(HL_COLORS[c].label)}</span>
                     <button class="d-chip-btn" type="button" data-del-hl="${TwLawParser.escapeHtml(h.id)}">移除</button>
                   </div>
                 </div>
@@ -1351,79 +1399,95 @@
           .join('') || '<div class="d-empty">尚無書籤或筆記。<br>閱讀條文時可點擊「筆記」於右側欄撰寫，或選取文字以四色劃重點。</div>';
     }
 
-    dom.mainContent.innerHTML = `
-      <div class="d-toolbar-card">
-        <div class="d-toolbar-row">
-          <h2>我的書籤與重點（與手機版同步）</h2>
-          <div style="display:flex; gap:6px;">
-            <button id="d-export-bm" class="d-chip-btn" type="button">匯出備份 JSON</button>
-            <button id="d-import-bm" class="d-chip-btn" type="button">匯入</button>
-            <input id="d-import-file" type="file" accept=".json,application/json" class="hidden" />
-          </div>
-        </div>
-        <div class="d-filter-chips">
-          <button class="d-chip-btn ${state.bookmarkFilter === 'all' ? 'active' : ''}" data-bm-filter="all" type="button">書籤 (${allBms.length})</button>
-          <button class="d-chip-btn ${state.bookmarkFilter === 'highlights' ? 'active' : ''}" data-bm-filter="highlights" type="button">劃重點 (${allHls.length})</button>
-          <button class="d-chip-btn ${state.bookmarkFilter === 'law' ? 'active' : ''}" data-bm-filter="law" type="button">法條</button>
-          <button class="d-chip-btn ${state.bookmarkFilter === 'interp' ? 'active' : ''}" data-bm-filter="interp" type="button">釋字/憲判</button>
-          <button class="d-chip-btn ${state.bookmarkFilter === 'notes' ? 'active' : ''}" data-bm-filter="notes" type="button">有筆記</button>
-        </div>
-        <input id="d-bm-search" class="d-inline-input" type="search"
-          value="${TwLawParser.escapeHtml(state.bookmarkSearch)}"
-          placeholder="搜尋書籤、重點或筆記內容..." />
-      </div>
-      ${reminderHtml}
-      ${bodyHtml}
-    `;
-
-    document.getElementById('d-export-bm')?.addEventListener('click', exportBackupJson);
+    bodyEl.innerHTML = reminderHtml + bodyHtml;
     document.getElementById('d-rem-export')?.addEventListener('click', exportBackupJson);
     document.getElementById('d-rem-snooze')?.addEventListener('click', () => {
       localStorage.setItem(STORAGE_KEYS.BACKUP_DISMISS_UNTIL, String(Date.now() + 7 * 24 * 60 * 60 * 1000));
-      renderBookmarksView();
+      updateBookmarksListBody();
       showToast('已設為 7 天後再提醒');
-    });
-
-    const importFile = document.getElementById('d-import-file');
-    document.getElementById('d-import-bm')?.addEventListener('click', () => importFile?.click());
-    importFile?.addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      try {
-        const parsed = JSON.parse(await file.text());
-        const bms = Array.isArray(parsed) ? parsed : parsed.bookmarks || [];
-        const hls = Array.isArray(parsed) ? [] : parsed.highlights || [];
-        for (const item of bms) {
-          if (item && item.id) {
-            await TwLawDB.putBookmark(item);
-            state.bookmarksMap.set(item.id, item);
-          }
-        }
-        for (const hl of hls) {
-          if (hl && hl.id) await TwLawDB.putHighlight(hl);
-        }
-        rebuildHighlightsIndex(await TwLawDB.getAllHighlights());
-        renderAll();
-        showToast(`成功匯入 ${bms.length} 筆書籤、${hls.length} 筆重點`);
-      } catch (_) {
-        showToast('匯入失敗：請確認 JSON 格式正確');
-      }
-    });
-
-    const bmSearch = document.getElementById('d-bm-search');
-    bmSearch?.addEventListener('input', (e) => {
-      state.bookmarkSearch = e.target.value;
-      renderBookmarksView();
-      const next = document.getElementById('d-bm-search');
-      if (next) {
-        next.focus();
-        next.setSelectionRange(next.value.length, next.value.length);
-      }
     });
   }
 
-  function renderExtraLawsView() {
+  function renderBookmarksView() {
+    const existingInput = document.getElementById('d-bm-search');
+    if (!existingInput) {
+      dom.mainContent.innerHTML = `
+        <div class="d-toolbar-card">
+          <div class="d-toolbar-row">
+            <h2>我的書籤與重點（與手機版同步）</h2>
+            <div style="display:flex; gap:6px;">
+              <button id="d-export-bm" class="d-chip-btn" type="button">匯出備份 JSON</button>
+              <button id="d-import-bm" class="d-chip-btn" type="button">匯入</button>
+              <input id="d-import-file" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+          </div>
+          <div class="d-filter-chips">
+            <button class="d-chip-btn ${state.bookmarkFilter === 'all' ? 'active' : ''}" data-bm-filter="all" type="button">書籤</button>
+            <button class="d-chip-btn ${state.bookmarkFilter === 'highlights' ? 'active' : ''}" data-bm-filter="highlights" type="button">劃重點</button>
+            <button class="d-chip-btn ${state.bookmarkFilter === 'law' ? 'active' : ''}" data-bm-filter="law" type="button">法條</button>
+            <button class="d-chip-btn ${state.bookmarkFilter === 'interp' ? 'active' : ''}" data-bm-filter="interp" type="button">釋字/憲判</button>
+            <button class="d-chip-btn ${state.bookmarkFilter === 'notes' ? 'active' : ''}" data-bm-filter="notes" type="button">有筆記</button>
+          </div>
+          <input id="d-bm-search" class="d-inline-input" type="search"
+            value="${TwLawParser.escapeHtml(state.bookmarkSearch)}"
+            placeholder="搜尋書籤、重點或筆記內容..." />
+        </div>
+        <div id="d-bm-list-body"></div>
+      `;
+
+      document.getElementById('d-export-bm')?.addEventListener('click', exportBackupJson);
+      const importFile = document.getElementById('d-import-file');
+      document.getElementById('d-import-bm')?.addEventListener('click', () => importFile?.click());
+      importFile?.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          const bms = Array.isArray(parsed) ? parsed : parsed.bookmarks || [];
+          const hls = Array.isArray(parsed) ? [] : parsed.highlights || [];
+          for (const item of bms) {
+            if (item && item.id) {
+              await TwLawDB.putBookmark(item);
+              state.bookmarksMap.set(item.id, item);
+            }
+          }
+          for (const hl of hls) {
+            if (hl && hl.id) await TwLawDB.putHighlight(hl);
+          }
+          rebuildHighlightsIndex(await TwLawDB.getAllHighlights());
+          updateVersionUI();
+          updateBookmarksListBody();
+          showToast(`成功匯入 ${bms.length} 筆書籤、${hls.length} 筆重點`);
+        } catch (_) {
+          showToast('匯入失敗：請確認 JSON 格式正確');
+        }
+      });
+
+      document.getElementById('d-bm-search')?.addEventListener('input', (e) => {
+        state.bookmarkSearch = e.target.value;
+        updateBookmarksListBody();
+      });
+    } else {
+      dom.mainContent.querySelectorAll('[data-bm-filter]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.bmFilter === state.bookmarkFilter);
+      });
+      if (document.activeElement !== existingInput) {
+        existingInput.value = state.bookmarkSearch;
+      }
+    }
+    updateBookmarksListBody();
+  }
+
+  function updateExtraLawsListBody() {
+    const bodyEl = document.getElementById('d-extra-list-body');
+    if (!bodyEl) return;
+
     const extraOnly = state.lawIndex.filter((item) => !item.is_core);
+    const dlPill = document.getElementById('d-extra-dl-pill');
+    const dlChip = dom.mainContent.querySelector('[data-extra-filter="downloaded"]');
+    if (dlPill) dlPill.textContent = `已下載 ${state.extraLawsMap.size} 部`;
+    if (dlChip) dlChip.textContent = `已下載 (${state.extraLawsMap.size})`;
+
     const q = state.extraSearch.trim().toLowerCase();
     const filtered = extraOnly
       .filter((item) => {
@@ -1438,30 +1502,8 @@
       .sort((a, b) => scoreLawMatch(b, q) - scoreLawMatch(a, q));
 
     const visible = filtered.slice(0, state.extraLimit);
-
-    dom.mainContent.innerHTML = `
-      <div class="d-toolbar-card">
-        <div class="d-toolbar-row">
-          <h2>擴充法規庫（${extraOnly.length} 部）</h2>
-          <span class="law-meta-pill accent">已下載 ${state.extraLawsMap.size} 部</span>
-        </div>
-        <div class="d-filter-chips">
-          <button class="d-chip-btn ${state.extraFilter === 'all' ? 'active' : ''}" data-extra-filter="all" type="button">全部</button>
-          <button class="d-chip-btn ${state.extraFilter === 'downloaded' ? 'active' : ''}" data-extra-filter="downloaded" type="button">已下載 (${state.extraLawsMap.size})</button>
-          <button class="d-chip-btn ${state.extraFilter === 'undownloaded' ? 'active' : ''}" data-extra-filter="undownloaded" type="button">未下載</button>
-          <button class="d-chip-btn ${state.extraHideAbandoned ? 'active' : ''}" id="d-toggle-abandoned" type="button">${state.extraHideAbandoned ? '已隱藏廢止法' : '含已廢止法'}</button>
-        </div>
-        <div class="d-filter-chips">
-          <button class="d-chip-btn ${state.extraCategoryFilter === 'all' ? 'active' : ''}" data-extra-cat="all" type="button">全部分類</button>
-          <button class="d-chip-btn ${state.extraCategoryFilter === 'statute' ? 'active' : ''}" data-extra-cat="statute" type="button">法律</button>
-          <button class="d-chip-btn ${state.extraCategoryFilter === 'detail' ? 'active' : ''}" data-extra-cat="detail" type="button">施行細則</button>
-          <button class="d-chip-btn ${state.extraCategoryFilter === 'order' ? 'active' : ''}" data-extra-cat="order" type="button">辦法規則</button>
-        </div>
-        <input id="d-extra-search" class="d-inline-input" type="search"
-          value="${TwLawParser.escapeHtml(state.extraSearch)}"
-          placeholder="搜尋冷門法規或施行細則名稱（如：勞動基準法施行細則、消費者保護）..." />
-      </div>
-      ${visible
+    bodyEl.innerHTML =
+      (visible
         .map((item) => {
           const isDl = state.extraLawsMap.has(item.pcode);
           const ltype = classifyLawItem(item);
@@ -1488,25 +1530,66 @@
             </div>
           `;
         })
-        .join('') || '<div class="d-empty">查無符合條件的法規</div>'}
-      ${filtered.length > state.extraLimit ? `<button id="d-extra-more" class="d-load-more" type="button">顯示更多（尚有 ${filtered.length - state.extraLimit} 部）</button>` : ''}
-    `;
+        .join('') || '<div class="d-empty">查無符合條件的法規</div>') +
+      (filtered.length > state.extraLimit ? `<button id="d-extra-more" class="d-load-more" type="button">顯示更多（尚有 ${filtered.length - state.extraLimit} 部）</button>` : '');
 
-    const input = document.getElementById('d-extra-search');
-    input?.addEventListener('input', (e) => {
-      state.extraSearch = e.target.value;
-      state.extraLimit = 80;
-      renderExtraLawsView();
-      const next = document.getElementById('d-extra-search');
-      if (next) {
-        next.focus();
-        next.setSelectionRange(next.value.length, next.value.length);
-      }
-    });
     document.getElementById('d-extra-more')?.addEventListener('click', () => {
       state.extraLimit += 80;
-      renderExtraLawsView();
+      updateExtraLawsListBody();
     });
+  }
+
+  function renderExtraLawsView() {
+    const extraOnly = state.lawIndex.filter((item) => !item.is_core);
+    const existingInput = document.getElementById('d-extra-search');
+    if (!existingInput) {
+      dom.mainContent.innerHTML = `
+        <div class="d-toolbar-card">
+          <div class="d-toolbar-row">
+            <h2>擴充法規庫（${extraOnly.length} 部）</h2>
+            <span id="d-extra-dl-pill" class="law-meta-pill accent">已下載 ${state.extraLawsMap.size} 部</span>
+          </div>
+          <div class="d-filter-chips">
+            <button class="d-chip-btn ${state.extraFilter === 'all' ? 'active' : ''}" data-extra-filter="all" type="button">全部</button>
+            <button class="d-chip-btn ${state.extraFilter === 'downloaded' ? 'active' : ''}" data-extra-filter="downloaded" type="button">已下載 (${state.extraLawsMap.size})</button>
+            <button class="d-chip-btn ${state.extraFilter === 'undownloaded' ? 'active' : ''}" data-extra-filter="undownloaded" type="button">未下載</button>
+            <button class="d-chip-btn ${state.extraHideAbandoned ? 'active' : ''}" id="d-toggle-abandoned" type="button">${state.extraHideAbandoned ? '已隱藏廢止法' : '含已廢止法'}</button>
+          </div>
+          <div class="d-filter-chips">
+            <button class="d-chip-btn ${state.extraCategoryFilter === 'all' ? 'active' : ''}" data-extra-cat="all" type="button">全部分類</button>
+            <button class="d-chip-btn ${state.extraCategoryFilter === 'statute' ? 'active' : ''}" data-extra-cat="statute" type="button">法律</button>
+            <button class="d-chip-btn ${state.extraCategoryFilter === 'detail' ? 'active' : ''}" data-extra-cat="detail" type="button">施行細則</button>
+            <button class="d-chip-btn ${state.extraCategoryFilter === 'order' ? 'active' : ''}" data-extra-cat="order" type="button">辦法規則</button>
+          </div>
+          <input id="d-extra-search" class="d-inline-input" type="search"
+            value="${TwLawParser.escapeHtml(state.extraSearch)}"
+            placeholder="搜尋冷門法規或施行細則名稱（如：勞動基準法施行細則、消費者保護）..." />
+        </div>
+        <div id="d-extra-list-body"></div>
+      `;
+
+      document.getElementById('d-extra-search')?.addEventListener('input', (e) => {
+        state.extraSearch = e.target.value;
+        state.extraLimit = 80;
+        updateExtraLawsListBody();
+      });
+    } else {
+      dom.mainContent.querySelectorAll('[data-extra-filter]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.extraFilter === state.extraFilter);
+      });
+      dom.mainContent.querySelectorAll('[data-extra-cat]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.extraCat === state.extraCategoryFilter);
+      });
+      const toggleAbandoned = document.getElementById('d-toggle-abandoned');
+      if (toggleAbandoned) {
+        toggleAbandoned.classList.toggle('active', state.extraHideAbandoned);
+        toggleAbandoned.textContent = state.extraHideAbandoned ? '已隱藏廢止法' : '含已廢止法';
+      }
+      if (document.activeElement !== existingInput) {
+        existingInput.value = state.extraSearch;
+      }
+    }
+    updateExtraLawsListBody();
   }
 
   function renderMainPane(flashArticleNo = null) {
@@ -1979,83 +2062,143 @@
   }
 
   function setupDesktopTabReordering() {
-    let draggedTabId = null;
+    let justDragged = false;
+    let drag = null;
 
-    const clearDragClasses = () => {
-      dom.tabsScroll.querySelectorAll('.d-tab').forEach((el) => {
-        el.classList.remove('dragging', 'drag-over-left', 'drag-over-right');
+    const commitDomTabOrder = () => {
+      const currentKind = state.section === 'interps' ? 'interps' : 'laws';
+      const pinnedId = currentKind === 'interps' ? 'dtab_interp_home' : 'dtab_home';
+      const orderedIds = Array.from(dom.tabsScroll.querySelectorAll('.d-tab[data-tab-id]'))
+        .map((el) => el.dataset.tabId)
+        .filter((id) => id && id !== 'dtab_home' && id !== 'dtab_interp_home');
+      if (!orderedIds.length) return;
+      const byId = new Map(state.tabs.map((t) => [t.id, t]));
+      const pinnedTab = byId.get(pinnedId);
+      const reordered = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+      const remainingSame = state.tabs.filter((t) => t.kind === currentKind && t.id !== pinnedId && !orderedIds.includes(t.id));
+      const otherKind = state.tabs.filter((t) => t.kind !== currentKind);
+      state.tabs = [...(pinnedTab ? [pinnedTab] : []), ...reordered, ...remainingSame, ...otherKind];
+      persistTabs();
+    };
+
+    const animateFlipSiblings = (draggedEl, mutateDom) => {
+      const siblings = Array.from(dom.tabsScroll.querySelectorAll('.d-tab')).filter((el) => el !== draggedEl);
+      const beforeLeft = new Map(siblings.map((el) => [el, el.getBoundingClientRect().left]));
+      mutateDom();
+      siblings.forEach((el) => {
+        const prev = beforeLeft.get(el);
+        const next = el.getBoundingClientRect().left;
+        const delta = prev - next;
+        if (Math.abs(delta) > 0.5) {
+          el.style.transition = 'none';
+          el.style.transform = `translate3d(${delta}px, 0, 0)`;
+          void el.offsetWidth;
+          el.style.transition = 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)';
+          el.style.transform = 'translate3d(0, 0, 0)';
+          setTimeout(() => {
+            el.style.transition = '';
+            el.style.transform = '';
+          }, 190);
+        }
       });
     };
 
-    dom.tabsScroll.addEventListener('dragstart', (e) => {
+    const onPointerMove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.startX;
+      if (!drag.active) {
+        if (Math.abs(dx) < 5) return;
+        drag.active = true;
+        justDragged = true;
+        drag.tabEl.classList.add('dragging');
+        dom.tabsScroll.classList.add('is-reordering');
+      }
+
+      const { tabEl, grabOffsetX } = drag;
+      const desiredLeft = e.clientX - grabOffsetX;
+      const curRect = tabEl.getBoundingClientRect();
+      const baseLeft = curRect.left - drag.currentOffsetX;
+      let offsetX = desiredLeft - baseLeft;
+      tabEl.style.transition = 'none';
+      tabEl.style.transform = `translate3d(${offsetX}px, 0, 0)`;
+      drag.currentOffsetX = offsetX;
+
+      // 依拖曳中心點與鄰居分頁中點即時換位（FLIP 平滑動畫）
+      const draggedCenter = curRect.left - drag.currentOffsetX + offsetX + curRect.width / 2;
+      const siblings = Array.from(dom.tabsScroll.querySelectorAll('.d-tab')).filter((el) => el !== tabEl);
+      for (const sib of siblings) {
+        const sRect = sib.getBoundingClientRect();
+        const sMid = sRect.left + sRect.width / 2;
+        const tabIdx = Array.from(dom.tabsScroll.children).indexOf(tabEl);
+        const sibIdx = Array.from(dom.tabsScroll.children).indexOf(sib);
+        if (sibIdx > tabIdx && draggedCenter > sMid) {
+          const prevRectLeft = tabEl.getBoundingClientRect().left;
+          animateFlipSiblings(tabEl, () => dom.tabsScroll.insertBefore(tabEl, sib.nextSibling));
+          const newBaseLeft = tabEl.getBoundingClientRect().left - drag.currentOffsetX;
+          drag.currentOffsetX = prevRectLeft - newBaseLeft;
+          tabEl.style.transform = `translate3d(${drag.currentOffsetX}px, 0, 0)`;
+          break;
+        } else if (sibIdx < tabIdx && draggedCenter < sMid) {
+          const prevRectLeft = tabEl.getBoundingClientRect().left;
+          animateFlipSiblings(tabEl, () => dom.tabsScroll.insertBefore(tabEl, sib));
+          const newBaseLeft = tabEl.getBoundingClientRect().left - drag.currentOffsetX;
+          drag.currentOffsetX = prevRectLeft - newBaseLeft;
+          tabEl.style.transform = `translate3d(${drag.currentOffsetX}px, 0, 0)`;
+          break;
+        }
+      }
+    };
+
+    const onPointerEnd = () => {
+      if (!drag) return;
+      const { tabEl, active } = drag;
+      drag = null;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+
+      if (active) {
+        tabEl.style.transition = 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)';
+        tabEl.style.transform = 'translate3d(0, 0, 0)';
+        setTimeout(() => {
+          tabEl.classList.remove('dragging');
+          tabEl.style.transition = '';
+          tabEl.style.transform = '';
+          dom.tabsScroll.classList.remove('is-reordering');
+          commitDomTabOrder();
+        }, 165);
+        setTimeout(() => {
+          justDragged = false;
+        }, 220);
+      }
+    };
+
+    dom.tabsScroll.addEventListener(
+      'click',
+      (e) => {
+        if (justDragged) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      },
+      true
+    );
+
+    dom.tabsScroll.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       const tabEl = e.target.closest('.d-tab[data-tab-id]');
-      if (!tabEl || e.target.closest('[data-close-tab]')) {
-        e.preventDefault();
-        return;
-      }
-      draggedTabId = tabEl.dataset.tabId;
-      tabEl.classList.add('dragging');
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', draggedTabId);
-      }
-    });
-
-    dom.tabsScroll.addEventListener('dragover', (e) => {
-      if (!draggedTabId) return;
-      const targetEl = e.target.closest('.d-tab[data-tab-id]');
-      if (!targetEl || targetEl.dataset.tabId === draggedTabId) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      const rect = targetEl.getBoundingClientRect();
-      const placeAfter = e.clientX > rect.left + rect.width / 2;
-      dom.tabsScroll.querySelectorAll('.d-tab').forEach((el) => {
-        if (el !== targetEl) el.classList.remove('drag-over-left', 'drag-over-right');
-      });
-      targetEl.classList.toggle('drag-over-right', placeAfter);
-      targetEl.classList.toggle('drag-over-left', !placeAfter);
-    });
-
-    dom.tabsScroll.addEventListener('drop', (e) => {
-      if (!draggedTabId) return;
-      e.preventDefault();
-      const targetEl = e.target.closest('.d-tab[data-tab-id]');
-      const srcId = draggedTabId;
-      draggedTabId = null;
-      if (!targetEl || targetEl.dataset.tabId === srcId) {
-        clearDragClasses();
-        return;
-      }
-      const targetId = targetEl.dataset.tabId;
-      const rect = targetEl.getBoundingClientRect();
-      const placeAfter = e.clientX > rect.left + rect.width / 2;
-      clearDragClasses();
-
-      const currentKind = state.section === 'interps' ? 'interps' : 'laws';
-      const pinnedId = currentKind === 'interps' ? 'dtab_interp_home' : 'dtab_home';
-      const pinnedTab = state.tabs.find((t) => t.id === pinnedId);
-      const sameKind = state.tabs.filter((t) => t.kind === currentKind && t.id !== pinnedId);
-      const otherKind = state.tabs.filter((t) => t.kind !== currentKind);
-
-      const srcIdx = sameKind.findIndex((t) => t.id === srcId);
-      if (srcIdx === -1) return;
-      const [moved] = sameKind.splice(srcIdx, 1);
-      let dstIdx = sameKind.findIndex((t) => t.id === targetId);
-      if (dstIdx === -1) {
-        sameKind.push(moved);
-      } else {
-        if (placeAfter) dstIdx += 1;
-        sameKind.splice(dstIdx, 0, moved);
-      }
-
-      state.tabs = [...(pinnedTab ? [pinnedTab] : []), ...sameKind, ...otherKind];
-      persistTabs();
-      renderNavAndTabs();
-    });
-
-    dom.tabsScroll.addEventListener('dragend', () => {
-      draggedTabId = null;
-      clearDragClasses();
+      if (!tabEl || e.target.closest('[data-close-tab]')) return;
+      const rect = tabEl.getBoundingClientRect();
+      drag = {
+        tabEl,
+        startX: e.clientX,
+        grabOffsetX: e.clientX - rect.left,
+        currentOffsetX: 0,
+        active: false
+      };
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerEnd);
+      window.addEventListener('pointercancel', onPointerEnd);
     });
   }
 
@@ -2063,24 +2206,27 @@
     dom.navItems.forEach((btn) => btn.addEventListener('click', () => switchSection(btn.dataset.section)));
 
     dom.toggleLeft?.addEventListener('click', () => setLeftSidebarOpen(!state.leftOpen));
-    dom.fontDec.addEventListener('click', () => applyFontSize(state.fontSize - 1));
-    dom.fontInc.addEventListener('click', () => applyFontSize(state.fontSize + 1));
-    dom.hlColorsBtn?.addEventListener('click', openHlColorModal);
+    dom.settingsBtn?.addEventListener('click', () => openSettingsModal(false));
+    dom.settingsClose?.addEventListener('click', closeSettingsModal);
+    dom.settingsOverlay?.addEventListener('click', (e) => {
+      if (e.target === dom.settingsOverlay) closeSettingsModal();
+    });
+    dom.themeButtons?.forEach((btn) => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.themeVal));
+    });
+    dom.fontRange?.addEventListener('input', (e) => applyFontSize(e.target.value));
+    dom.fontDec?.addEventListener('click', () => applyFontSize(state.fontSize - 1));
+    dom.fontInc?.addEventListener('click', () => applyFontSize(state.fontSize + 1));
     dom.hlConfig?.addEventListener('click', (e) => {
       e.stopPropagation();
-      openHlColorModal();
-    });
-    dom.hlModalClose?.addEventListener('click', closeHlColorModal);
-    dom.hlModalDone?.addEventListener('click', closeHlColorModal);
-    dom.hlModalOverlay?.addEventListener('click', (e) => {
-      if (e.target === dom.hlModalOverlay) closeHlColorModal();
+      openSettingsModal(true);
     });
     dom.hlEditorList?.addEventListener('input', (e) => {
       const colorSlot = e.target.dataset.hlEditColor;
       if (colorSlot && HL_COLORS[colorSlot]) {
         HL_COLORS[colorSlot].color = e.target.value;
         saveHighlightPalette();
-        if (state.section === 'bookmarks') renderBookmarksView();
+        if (state.section === 'bookmarks') updateBookmarksListBody();
         return;
       }
       const labelSlot = e.target.dataset.hlEditLabel;
@@ -2089,25 +2235,24 @@
         HL_COLORS[labelSlot].label = val;
         HL_COLORS[labelSlot].full = val;
         saveHighlightPalette();
-        if (state.section === 'bookmarks') renderBookmarksView();
+        if (state.section === 'bookmarks') updateBookmarksListBody();
       }
     });
     dom.hlResetColors?.addEventListener('click', () => {
       localStorage.removeItem(STORAGE_KEYS.HL_PALETTE);
       loadHighlightPalette();
       renderHlColorModal();
-      if (state.section === 'bookmarks') renderBookmarksView();
+      if (state.section === 'bookmarks') updateBookmarksListBody();
       showToast('已重設為預設劃重點顏色');
     });
 
-    dom.themeToggle.addEventListener('click', () => {
-      const order = ['auto', 'light', 'dark'];
-      applyTheme(order[(order.indexOf(state.theme) + 1) % order.length]);
+    dom.forceUpdate?.addEventListener('click', async () => {
+      closeSettingsModal();
+      await checkCloudUpdates(true);
     });
-    dom.forceUpdate.addEventListener('click', () => checkCloudUpdates(true));
     dom.toggleRight.addEventListener('click', () => setRightPanelOpen(!state.rightOpen));
 
-    // 分頁列事件與拖曳排序
+    // 分頁列事件與絲滑拖曳排序
     setupDesktopTabReordering();
     dom.tabsPinned.addEventListener('click', (e) => {
       const tab = e.target.closest('[data-tab-id]');
@@ -2269,7 +2414,7 @@
 
       // 書籤頁操作
       if (e.target.closest('#d-bm-edit-hl-colors')) {
-        openHlColorModal();
+        openSettingsModal(true);
         return;
       }
       const bmFilter = e.target.closest('[data-bm-filter]');
@@ -2458,9 +2603,9 @@
         return;
       }
       if (e.key === 'Escape') {
-        if (dom.hlModalOverlay && !dom.hlModalOverlay.classList.contains('hidden')) {
+        if (dom.settingsOverlay && !dom.settingsOverlay.classList.contains('hidden')) {
           e.preventDefault();
-          closeHlColorModal();
+          closeSettingsModal();
           return;
         }
         if (!dom.searchPopover.classList.contains('hidden')) {

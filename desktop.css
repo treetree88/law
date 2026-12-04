@@ -106,8 +106,10 @@ button, input, textarea {
 .desktop-shell {
   display: flex;
   flex-direction: column;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 /* ==========================================================================
@@ -115,12 +117,14 @@ button, input, textarea {
    ========================================================================== */
 .d-topbar {
   height: 54px;
+  width: 100%;
+  min-width: 0;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 0 16px;
+  gap: 12px;
+  padding: 0 14px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   z-index: 30;
@@ -366,24 +370,35 @@ button, input, textarea {
   text-align: center;
 }
 
+.d-aa-btn {
+  font-weight: 800;
+  font-size: 13.5px;
+  letter-spacing: -0.2px;
+  padding: 0 12px;
+}
+
 /* ==========================================================================
-   三欄工作區主體
+   三欄工作區主體（完整鎖定視窗寬度，杜絕右側欄被裁切）
    ========================================================================== */
 .d-workbench {
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   display: flex;
+  overflow: hidden;
 }
 
 /* 左側欄 */
 .d-sidebar {
-  width: 272px;
+  width: clamp(220px, 20vw, 268px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
   min-height: 0;
+  overflow: hidden;
 }
 
 .d-nav-list {
@@ -438,20 +453,34 @@ button, input, textarea {
 .d-sidebar-dynamic {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.d-side-sticky-head {
+  flex-shrink: 0;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.d-side-tree-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 10px;
+  padding: 8px 10px 12px;
 }
 
 .d-side-section-title {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  margin: 2px 4px 8px;
+  color: var(--text-primary);
+  margin: 0 2px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
 }
 
 .d-inlaw-search {
@@ -671,18 +700,18 @@ button, input, textarea {
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* 拖曳分頁排序視覺回饋 */
+/* 絲滑拖曳分頁排序（Pointer + FLIP 即時換位） */
+.d-tabs-scroll.is-reordering {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .d-tab.dragging {
-  opacity: 0.45;
+  position: relative;
+  z-index: 20;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.2);
   cursor: grabbing;
-}
-
-.d-tab.drag-over-left {
-  box-shadow: -3px 0 0 0 var(--accent);
-}
-
-.d-tab.drag-over-right {
-  box-shadow: 3px 0 0 0 var(--accent);
+  opacity: 0.96;
 }
 
 .d-center-scroll {
@@ -1166,6 +1195,90 @@ mark.user-hl.hl-flash {
   text-align: right;
 }
 
+.d-settings-card {
+  max-width: 460px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+
+.d-setting-group {
+  margin-bottom: 16px;
+}
+
+.d-setting-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.d-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.d-setting-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.d-setting-muted {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  white-space: pre-line;
+}
+
+.d-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+
+.d-segmented button {
+  border: none;
+  background: transparent;
+  padding: 7px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.d-segmented button.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.d-font-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.d-font-slider-row input[type="range"] {
+  flex: 1;
+}
+
+.d-settings-credit {
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 .d-modal-foot {
   display: flex;
   align-items: center;
@@ -1321,16 +1434,19 @@ mark.user-hl.hl-flash {
 }
 
 /* ==========================================================================
-   右側非遮擋對照與筆記側欄
+   右側非遮擋對照與筆記側欄（彈性寬度確保絕不被裁切）
    ========================================================================== */
 .d-right-panel {
-  width: 390px;
+  width: clamp(290px, 26vw, 370px);
+  max-width: 40%;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-surface);
   border-left: 1px solid var(--border);
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .d-right-tabs {
@@ -1349,6 +1465,10 @@ mark.user-hl.hl-flash {
   font-weight: 700;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 8px;
 }
 
 .d-right-tab:hover {
@@ -1362,9 +1482,12 @@ mark.user-hl.hl-flash {
 
 .d-right-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px;
+  word-break: break-word;
 }
 
 .d-ref-header {
