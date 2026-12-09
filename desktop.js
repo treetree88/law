@@ -8,6 +8,7 @@
     ACTIVE_TAB: 'twlaw_desktop_active_tab_v1',
     LEFT_OPEN: 'twlaw_desktop_left_open_v1',
     RIGHT_OPEN: 'twlaw_desktop_right_open_v1',
+    NAV_LAYOUT: 'twlaw_desktop_nav_layout_v1',
     PINNED_PCODES: 'twlaw_pinned_pcodes_v1',
     LAW_COLORS: 'twlaw_law_colors_v1',
     LAST_BACKUP_AT: 'twlaw_last_backup_at_v1',
@@ -69,6 +70,7 @@
     fontSize: 16,
     leftOpen: true,
     rightOpen: true,
+    navLayout: 'grid', // 'grid' (2x2) | 'list' (4x1)
     rightMode: 'ref', // 'ref' | 'note'
     refStack: [],
     activeNoteTarget: null, // { kind, id, pcode, lawName, articleNo, interpId, caseNo, title, snippet }
@@ -117,6 +119,8 @@
     settingsDataInfo: document.getElementById('d-settings-data-info'),
     forceUpdate: document.getElementById('d-force-update'),
     toggleRight: document.getElementById('d-toggle-right'),
+    navList: document.getElementById('d-nav-list'),
+    navLayoutToggle: document.getElementById('d-nav-layout-toggle'),
     navItems: Array.from(document.querySelectorAll('.d-nav-item')),
     navBmCount: document.getElementById('d-nav-bm-count'),
     sidebarDynamic: document.getElementById('d-sidebar-dynamic'),
@@ -165,6 +169,17 @@
     localStorage.setItem(STORAGE_KEYS.FONT_SIZE, String(clamped));
   }
 
+  function setNavLayout(layout) {
+    const mode = layout === 'list' ? 'list' : 'grid';
+    state.navLayout = mode;
+    dom.navList?.classList.toggle('is-grid', mode === 'grid');
+    if (dom.navLayoutToggle) {
+      dom.navLayoutToggle.textContent = mode === 'grid' ? '☰ 清單' : '⊞ 2×2';
+      dom.navLayoutToggle.title = mode === 'grid' ? '切換為直向清單模式' : '切換為 2×2 精簡宮格模式';
+    }
+    localStorage.setItem(STORAGE_KEYS.NAV_LAYOUT, mode);
+  }
+
   function setLeftSidebarOpen(open) {
     state.leftOpen = Boolean(open);
     dom.sidebar?.classList.toggle('hidden', !state.leftOpen);
@@ -177,6 +192,7 @@
     dom.rightPanel.classList.toggle('hidden', !state.rightOpen);
     dom.toggleRight.classList.toggle('active', state.rightOpen);
     localStorage.setItem(STORAGE_KEYS.RIGHT_OPEN, state.rightOpen ? '1' : '0');
+    syncActiveReasonButtons();
   }
 
   function hexToRgba(hex, alpha) {
@@ -253,10 +269,11 @@
     applyTheme(localStorage.getItem(STORAGE_KEYS.THEME) || 'auto');
     applyFontSize(localStorage.getItem(STORAGE_KEYS.FONT_SIZE) || 16);
     loadHighlightPalette();
+    setNavLayout(localStorage.getItem(STORAGE_KEYS.NAV_LAYOUT) || 'grid');
     const savedLeft = localStorage.getItem(STORAGE_KEYS.LEFT_OPEN);
-    setLeftSidebarOpen(savedLeft === null ? true : savedLeft === '1');
+    setLeftSidebarOpen(savedLeft === null ? window.innerWidth > 760 : savedLeft === '1');
     const savedRight = localStorage.getItem(STORAGE_KEYS.RIGHT_OPEN);
-    setRightPanelOpen(savedRight === null ? true : savedRight === '1');
+    setRightPanelOpen(savedRight === null ? window.innerWidth > 960 : savedRight === '1');
     try {
       const pins = JSON.parse(localStorage.getItem(STORAGE_KEYS.PINNED_PCODES) || '[]');
       if (Array.isArray(pins)) state.pinnedPcodes = pins;
@@ -1068,7 +1085,16 @@
       const bm = state.bookmarksMap.get(bmId);
       const hasNote = Boolean(bm && bm.note);
       const reasonEntry = reasonsDoc?.articles?.[no] || null;
-      const isExpanded = Boolean(reasonEntry && state.expandedReasons.has(bmId));
+      const topRef = state.refStack[state.refStack.length - 1];
+      const isReasonActive = Boolean(
+        reasonEntry &&
+          state.rightOpen &&
+          state.rightMode === 'ref' &&
+          topRef &&
+          topRef.kind === 'reason' &&
+          topRef.pcode === law.pcode &&
+          topRef.articleNo === no
+      );
 
       const linkedHtml = TwLawParser.formatArticleParagraphsHtml(
         item.content || '',
@@ -1084,10 +1110,11 @@
             <div class="article-header-actions">
               ${
                 reasonEntry
-                  ? `<button class="reason-art-btn ${isExpanded ? 'expanded' : ''}" type="button"
-                      data-toggle-reason="${TwLawParser.escapeHtml(bmId)}"
-                      data-label="${isExpanded ? '收合理由' : '立法理由'}"
-                      aria-label="展開或收合立法理由"></button>`
+                  ? `<button class="reason-art-btn ${isReasonActive ? 'expanded' : ''}" type="button"
+                      data-open-reason-pcode="${TwLawParser.escapeHtml(law.pcode)}"
+                      data-open-reason-no="${TwLawParser.escapeHtml(no)}"
+                      data-label="立法理由"
+                      aria-label="在右側對照欄檢視立法理由"></button>`
                   : ''
               }
               <button class="note-art-btn ${hasNote ? 'has-note' : ''}" type="button"
@@ -1111,17 +1138,6 @@
             </div>
           </div>
           <div class="article-body" data-hl-key="${TwLawParser.escapeHtml(bmId)}" data-hl-label="${TwLawParser.escapeHtml(law.name + ' ' + no)}">${linkedHtml}</div>
-          ${
-            isExpanded
-              ? `<div class="article-reason-box">
-                   <div class="article-reason-head">
-                     <span class="article-reason-meta">📖 ${TwLawParser.escapeHtml([reasonEntry.date, reasonEntry.action].filter(Boolean).join(' · ') || '立法／修法理由')}</span>
-                     <button class="reason-cite-btn" type="button" data-cite-reason-pcode="${TwLawParser.escapeHtml(law.pcode)}" data-cite-reason-no="${TwLawParser.escapeHtml(no)}">＋ 引用至筆記</button>
-                   </div>
-                   <div class="article-reason-body">${TwLawParser.escapeHtml(reasonEntry.reason)}</div>
-                 </div>`
-              : ''
-          }
           ${
             hasNote
               ? `<div class="article-note-chip" data-note-action="law" data-pcode="${TwLawParser.escapeHtml(law.pcode)}" data-article-no="${TwLawParser.escapeHtml(no)}">📝 ${TwLawParser.escapeHtml(bm.note)}</div>`
@@ -1612,21 +1628,58 @@
     }
   }
 
+  function syncActiveReasonButtons() {
+    const topRef = state.refStack[state.refStack.length - 1];
+    const activeKey =
+      state.rightOpen && state.rightMode === 'ref' && topRef && topRef.kind === 'reason'
+        ? `${topRef.pcode}::${topRef.articleNo}`
+        : '';
+    dom.mainContent?.querySelectorAll('.reason-art-btn[data-open-reason-pcode]').forEach((btn) => {
+      const k = `${btn.dataset.openReasonPcode}::${btn.dataset.openReasonNo}`;
+      btn.classList.toggle('expanded', k === activeKey);
+    });
+  }
+
+  async function openReasonInRightPanel(pcode, articleNo) {
+    const law = await ensureLawLoaded(pcode);
+    const reasonsDoc = await ensureLawReasonsLoaded(pcode);
+    const reasonEntry = reasonsDoc?.articles?.[articleNo];
+    if (!law || !reasonEntry) {
+      showToast('本條暫無數位化立法理由');
+      return;
+    }
+    const top = state.refStack[state.refStack.length - 1];
+    if (!top || top.kind !== 'reason' || top.pcode !== pcode || top.articleNo !== articleNo) {
+      state.refStack.push({
+        kind: 'reason',
+        pcode: law.pcode,
+        lawName: law.name,
+        articleNo,
+        reasonEntry
+      });
+    }
+    state.rightMode = 'ref';
+    setRightPanelOpen(true);
+    renderRightPanel();
+    syncActiveReasonButtons();
+  }
+
   // =========================================================================
-  // 右側非遮擋側欄：條文／釋字對照 & 筆記與立法理由
+  // 右側非遮擋側欄：條文／釋字對照與立法理由 & 本條筆記
   // =========================================================================
   function renderRightPanel() {
     dom.rightTabs.forEach((btn) => btn.classList.toggle('active', btn.dataset.rightMode === state.rightMode));
+    syncActiveReasonButtons();
 
     if (state.rightMode === 'ref') {
       const entry = state.refStack[state.refStack.length - 1];
       if (!entry) {
         dom.rightBody.innerHTML = `
           <div class="d-empty">
-            <strong>🔗 條文與釋字對照欄</strong><br><br>
-            在中央閱讀區點擊任意帶底線的<br>
-            「引用條文」或「釋字／憲判」超連結，<br>
-            即可在此並排對照閱讀，不會遮住主文。
+            <strong>🔗 對照與立法理由側欄</strong><br><br>
+            在中央閱讀區點擊「立法理由」按鈕，<br>
+            或點擊帶底線的「引用條文／釋字」超連結，<br>
+            即可在此並排檢視，不會遮住或撐開主文。
           </div>
         `;
         return;
@@ -1636,7 +1689,28 @@
         ? `<button id="d-ref-back" class="d-chip-btn" type="button">‹ 返回上一筆 (${state.refStack.length - 1})</button>`
         : '';
 
-      if (entry.kind === 'law-multi') {
+      if (entry.kind === 'reason') {
+        const bmId = `law:${entry.pcode}:${entry.articleNo}`;
+        const isSaved = state.bookmarksMap.has(bmId);
+        const re = entry.reasonEntry || {};
+        dom.rightBody.innerHTML = `
+          <div class="d-ref-header">
+            <h3 class="d-ref-title">📖 ${TwLawParser.escapeHtml(entry.lawName)} ${TwLawParser.escapeHtml(entry.articleNo)}</h3>
+            ${backBtn}
+          </div>
+          <div class="article-reason-box" style="margin-top:0;">
+            <div class="article-reason-head">
+              <span class="article-reason-meta">${TwLawParser.escapeHtml([re.date, re.action].filter(Boolean).join(' · ') || '立法／修法理由')}</span>
+            </div>
+            <div class="article-reason-body">${TwLawParser.escapeHtml(re.reason || '')}</div>
+          </div>
+          <div class="d-ref-actions">
+            <button id="d-ref-cite-reason" class="d-btn-primary" type="button">＋ 引用至本條筆記</button>
+            <button id="d-ref-note" class="d-btn-secondary" type="button">📝 撰寫筆記</button>
+            <button id="d-ref-bm" class="d-btn-secondary" type="button">${isSaved ? '★ 已存書籤' : '☆ 加入書籤'}</button>
+          </div>
+        `;
+      } else if (entry.kind === 'law-multi') {
         dom.rightBody.innerHTML = `
           <div class="d-ref-header">
             <h3 class="d-ref-title">${TwLawParser.escapeHtml(entry.lawName)}（${TwLawParser.escapeHtml(entry.label)}）</h3>
@@ -2204,6 +2278,9 @@
 
   function bindEvents() {
     dom.navItems.forEach((btn) => btn.addEventListener('click', () => switchSection(btn.dataset.section)));
+    dom.navLayoutToggle?.addEventListener('click', () => {
+      setNavLayout(state.navLayout === 'grid' ? 'list' : 'grid');
+    });
 
     dom.toggleLeft?.addEventListener('click', () => setLeftSidebarOpen(!state.leftOpen));
     dom.settingsBtn?.addEventListener('click', () => openSettingsModal(false));
@@ -2311,14 +2388,18 @@
       }
       const entry = state.refStack[state.refStack.length - 1];
       if (!entry) return;
-      if (e.target.closest('#d-ref-open-tab')) {
-        if (entry.kind === 'law') await openLawInTab(entry.pcode, entry.articleNo, '', true);
+      if (e.target.closest('#d-ref-cite-reason')) {
+        if (entry.kind === 'reason' || entry.kind === 'law') {
+          await appendReasonToNote(entry.pcode, entry.articleNo);
+        }
+      } else if (e.target.closest('#d-ref-open-tab')) {
+        if (entry.kind === 'law' || entry.kind === 'reason') await openLawInTab(entry.pcode, entry.articleNo, '', true);
         else if (entry.kind === 'interp') openInterpInTab(entry.item.id, '', true);
       } else if (e.target.closest('#d-ref-bm')) {
-        if (entry.kind === 'law') await toggleOrCreateBookmark('law', { pcode: entry.pcode, articleNo: entry.articleNo });
+        if (entry.kind === 'law' || entry.kind === 'reason') await toggleOrCreateBookmark('law', { pcode: entry.pcode, articleNo: entry.articleNo });
         else if (entry.kind === 'interp') await toggleOrCreateBookmark('interp', { interpId: entry.item.id });
       } else if (e.target.closest('#d-ref-note')) {
-        if (entry.kind === 'law') openNoteInRightPanel('law', { pcode: entry.pcode, articleNo: entry.articleNo });
+        if (entry.kind === 'law' || entry.kind === 'reason') openNoteInRightPanel('law', { pcode: entry.pcode, articleNo: entry.articleNo });
         else if (entry.kind === 'interp') openNoteInRightPanel('interp', { interpId: entry.item.id });
       }
     });
@@ -2345,20 +2426,9 @@
         return;
       }
 
-      const toggleReason = e.target.closest('[data-toggle-reason]');
-      if (toggleReason) {
-        const key = toggleReason.dataset.toggleReason;
-        if (state.expandedReasons.has(key)) state.expandedReasons.delete(key);
-        else state.expandedReasons.add(key);
-        const cur = getActiveTab();
-        if (cur) cur.scrollTop = dom.centerScroll.scrollTop;
-        renderMainPane();
-        return;
-      }
-
-      const citeBtn = e.target.closest('[data-cite-reason-pcode]');
-      if (citeBtn) {
-        await appendReasonToNote(citeBtn.dataset.citeReasonPcode, citeBtn.dataset.citeReasonNo);
+      const openReasonBtn = e.target.closest('[data-open-reason-pcode]');
+      if (openReasonBtn) {
+        await openReasonInRightPanel(openReasonBtn.dataset.openReasonPcode, openReasonBtn.dataset.openReasonNo);
         return;
       }
 

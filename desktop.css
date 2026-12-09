@@ -133,25 +133,30 @@ button, input, textarea {
 .d-topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .d-logo {
-  font-size: 22px;
+  font-size: 21px;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .d-brand-wrap {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .d-brand-row {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .d-brand-title {
@@ -159,6 +164,9 @@ button, input, textarea {
   font-size: 15px;
   font-weight: 800;
   letter-spacing: -0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .d-mode-pill {
@@ -168,19 +176,23 @@ button, input, textarea {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-text);
+  flex-shrink: 0;
 }
 
 .d-version-badge {
   font-size: 11px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 頂部中央快捷搜尋 */
 .d-search-wrap {
   position: relative;
-  flex: 1;
-  max-width: 560px;
-  min-width: 240px;
+  flex: 1 1 260px;
+  max-width: 520px;
+  min-width: 140px;
 }
 
 .d-search-box {
@@ -381,6 +393,7 @@ button, input, textarea {
    三欄工作區主體（完整鎖定視窗寬度，杜絕右側欄被裁切）
    ========================================================================== */
 .d-workbench {
+  position: relative;
   flex: 1;
   width: 100%;
   min-width: 0;
@@ -401,29 +414,78 @@ button, input, textarea {
   overflow: hidden;
 }
 
-.d-nav-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px;
+.d-nav-section {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
-.d-nav-item {
+.d-nav-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 8px 10px 4px;
+}
+
+.d-nav-head-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.4px;
+}
+
+.d-nav-layout-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.d-nav-layout-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.d-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 10px 10px;
+}
+
+.d-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
-  padding: 9px 11px;
+  padding: 8px 10px;
   border-radius: 9px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.d-nav-icon {
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.d-nav-text {
+  line-height: 1.25;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .d-nav-item:hover {
@@ -437,17 +499,64 @@ button, input, textarea {
 }
 
 .d-nav-count {
+  margin-left: auto;
   font-size: 11px;
   font-weight: 700;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .d-nav-item.active .d-nav-count {
   background: var(--accent);
   color: #ffffff;
+}
+
+/* 2×2 精簡宮格模式（體積小但維持舒適點擊面積） */
+.d-nav-list.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.d-nav-list.is-grid .d-nav-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 10px;
+  min-height: 54px;
+  background: var(--bg-subtle);
+  border-color: var(--border);
+}
+
+.d-nav-list.is-grid .d-nav-item:hover {
+  background: var(--bg-hover);
+}
+
+.d-nav-list.is-grid .d-nav-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.d-nav-list.is-grid .d-nav-icon {
+  font-size: 16px;
+}
+
+.d-nav-list.is-grid .d-nav-text {
+  font-size: 12.5px;
+}
+
+.d-nav-list.is-grid .d-nav-count {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  margin-left: 0;
+  padding: 1px 6px;
+  font-size: 10.5px;
 }
 
 .d-sidebar-dynamic {
@@ -1630,19 +1739,88 @@ mark.user-hl.hl-flash {
   box-shadow: var(--shadow-lg);
 }
 
-/* 較窄桌面視窗自適應 */
+/* 較窄桌面視窗與手機開啟電腦版自適應（確保「◫ 對照欄」按鈕永遠完整可見） */
 @media (max-width: 1180px) {
   .d-sidebar { width: 230px; }
-  .d-right-panel { width: 320px; }
+  .d-right-panel { width: 310px; }
+}
+
+@media (max-width: 1040px) {
+  .d-topbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .d-topbar-left {
+    order: 1;
+    flex: 1 1 auto;
+  }
+  .d-topbar-right {
+    order: 2;
+    flex-shrink: 0;
+  }
+  .d-search-wrap {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
 }
 
 @media (max-width: 960px) {
   .d-right-panel {
-    position: fixed;
-    top: 54px;
+    position: absolute;
+    top: 0;
     right: 0;
     bottom: 0;
+    width: min(360px, 88vw);
+    max-width: 90vw;
     z-index: 45;
     box-shadow: var(--shadow-lg);
+  }
+}
+
+@media (max-width: 760px) {
+  .d-sidebar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(268px, 82vw);
+    z-index: 45;
+    box-shadow: var(--shadow-lg);
+  }
+  .d-center-scroll {
+    padding: 14px 14px 40px;
+  }
+}
+
+@media (max-width: 640px) {
+  .d-topbar {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+  .d-mode-pill,
+  .d-version-badge,
+  .d-kbd {
+    display: none;
+  }
+  .d-top-btn {
+    padding: 0 7px;
+    font-size: 12px;
+    height: 30px;
+  }
+  .d-aa-btn {
+    padding: 0 9px;
+  }
+}
+
+@media (max-width: 480px) {
+  .d-brand-wrap {
+    display: none;
+  }
+  .d-logo {
+    font-size: 18px;
   }
 }

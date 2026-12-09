@@ -64,21 +64,31 @@
     <div class="d-workbench">
       <!-- 左側導覽與編章節目錄樹 -->
       <aside id="d-sidebar" class="d-sidebar" aria-label="功能導覽與法典目錄">
-        <nav class="d-nav-list">
-          <button class="d-nav-item active" data-section="laws" type="button">
-            <span>📖 法規查詢</span>
-          </button>
-          <button class="d-nav-item" data-section="interps" type="button">
-            <span>⚖️ 釋字 / 憲判</span>
-          </button>
-          <button class="d-nav-item" data-section="bookmarks" type="button">
-            <span>🔖 我的書籤與重點</span>
-            <span id="d-nav-bm-count" class="d-nav-count">0</span>
-          </button>
-          <button class="d-nav-item" data-section="extra" type="button">
-            <span>📦 擴充法規庫</span>
-          </button>
-        </nav>
+        <div class="d-nav-section">
+          <div class="d-nav-head">
+            <span class="d-nav-head-title">功能選單</span>
+            <button id="d-nav-layout-toggle" class="d-nav-layout-btn" type="button" title="切換 2×2 宮格或直向清單排版">☰ 清單</button>
+          </div>
+          <nav id="d-nav-list" class="d-nav-list is-grid">
+            <button class="d-nav-item active" data-section="laws" type="button">
+              <span class="d-nav-icon" aria-hidden="true">📖</span>
+              <span class="d-nav-text">法規查詢</span>
+            </button>
+            <button class="d-nav-item" data-section="interps" type="button">
+              <span class="d-nav-icon" aria-hidden="true">⚖️</span>
+              <span class="d-nav-text">釋字/憲判</span>
+            </button>
+            <button class="d-nav-item" data-section="bookmarks" type="button">
+              <span class="d-nav-icon" aria-hidden="true">🔖</span>
+              <span class="d-nav-text">書籤重點</span>
+              <span id="d-nav-bm-count" class="d-nav-count">0</span>
+            </button>
+            <button class="d-nav-item" data-section="extra" type="button">
+              <span class="d-nav-icon" aria-hidden="true">📦</span>
+              <span class="d-nav-text">擴充法規</span>
+            </button>
+          </nav>
+        </div>
 
         <div id="d-sidebar-dynamic" class="d-sidebar-dynamic"></div>
 
@@ -101,8 +111,8 @@
       <!-- 右側非遮擋對照與筆記側欄 -->
       <aside id="d-right-panel" class="d-right-panel" aria-label="條文對照與筆記側欄">
         <div class="d-right-tabs">
-          <button class="d-right-tab active" data-right-mode="ref" type="button">🔗 條文／釋字對照</button>
-          <button class="d-right-tab" data-right-mode="note" type="button">📝 筆記與立法理由</button>
+          <button class="d-right-tab active" data-right-mode="ref" type="button">🔗 對照／立法理由</button>
+          <button class="d-right-tab" data-right-mode="note" type="button">📝 本條筆記</button>
         </div>
         <div id="d-right-body" class="d-right-body"></div>
       </aside>
