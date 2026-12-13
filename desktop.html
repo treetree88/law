@@ -40,7 +40,7 @@
         <div id="d-search-popover" class="d-search-popover hidden" role="listbox" aria-label="搜尋結果">
           <div class="d-search-pop-head">
             <span id="d-search-summary" class="d-search-summary">搜尋結果</span>
-            <button id="d-search-close" class="d-chip-btn" type="button">Esc 關閉</button>
+            <button id="d-search-close" class="d-chip-btn" type="button">關閉</button>
           </div>
           <div id="d-search-results" class="d-search-results"></div>
         </div>
@@ -93,28 +93,42 @@
         <div id="d-sidebar-dynamic" class="d-sidebar-dynamic"></div>
 
         <div class="d-sidebar-footer">
-          <div class="d-shortcut-hint">快捷鍵：<code>Ctrl+F</code> 搜尋 · <code>Esc</code> 收合</div>
+          <div class="d-shortcut-hint">快捷鍵：<code>Ctrl+F</code> 搜尋 · <code>←→</code> 換頁 · <code>Esc</code> 收合</div>
         </div>
       </aside>
 
-      <!-- 中央閱讀主欄（含瀏覽器式分頁列） -->
-      <main class="d-center-pane">
+      <div id="d-resizer-left" class="d-resizer" role="separator" aria-orientation="vertical" aria-label="調整左側欄寬度" title="左右拖曳調整左側欄寬度（雙擊重設）"></div>
+
+      <!-- 中央閱讀主欄（含瀏覽器式分頁列與閱讀進度條） -->
+      <main id="d-center-pane" class="d-center-pane">
         <div id="d-tabs-bar" class="d-tabs-bar">
           <div id="d-tabs-pinned" class="d-tabs-pinned"></div>
           <div id="d-tabs-scroll" class="d-tabs-scroll" role="tablist" aria-label="閱讀分頁"></div>
         </div>
+        <div id="d-read-progress" class="d-read-progress hidden" aria-hidden="true">
+          <div id="d-read-progress-fill" class="d-read-progress-fill"></div>
+        </div>
         <div id="d-center-scroll" class="d-center-scroll">
           <div id="d-main-content" class="d-main-content"></div>
         </div>
+        <aside id="d-chapter-rail" class="d-chapter-rail hidden" aria-label="法條進度滑軌"></aside>
+        <div id="d-chapter-rail-bubble" class="d-chapter-rail-bubble hidden"></div>
       </main>
+
+      <div id="d-resizer-right" class="d-resizer" role="separator" aria-orientation="vertical" aria-label="調整右側對照欄寬度" title="左右拖曳調整對照欄寬度（雙擊重設）"></div>
 
       <!-- 右側非遮擋對照與筆記側欄 -->
       <aside id="d-right-panel" class="d-right-panel" aria-label="條文對照與筆記側欄">
         <div class="d-right-tabs">
           <button class="d-right-tab active" data-right-mode="ref" type="button">🔗 對照／立法理由</button>
           <button class="d-right-tab" data-right-mode="note" type="button">📝 本條筆記</button>
+          <button id="d-right-close" class="d-right-close-btn" type="button" title="收合對照欄 (Esc)" aria-label="收合對照欄">✕</button>
         </div>
         <div id="d-right-body" class="d-right-body"></div>
+        <div class="d-right-footer">
+          <span class="d-right-footer-hint">按 <code>Esc</code> 可收合對照欄</span>
+          <button id="d-right-collapse-btn" class="d-right-collapse-btn" type="button">收合 ›</button>
+        </div>
       </aside>
     </div>
   </div>
@@ -166,6 +180,11 @@
           <button id="d-hl-reset-colors" class="d-chip-btn" type="button">重設預設</button>
         </div>
         <div id="d-hl-editor-list" class="d-hl-editor-list" style="margin-top:8px; margin-bottom:0;"></div>
+      </div>
+
+      <div id="d-settings-law-color-group" class="d-setting-group hidden">
+        <label id="d-settings-law-color-label" class="d-setting-label">本法色彩標籤</label>
+        <div id="d-settings-law-color-swatches" class="d-law-color-swatches"></div>
       </div>
 
       <div class="d-setting-group">
