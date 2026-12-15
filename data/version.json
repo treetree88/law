@@ -1,17 +1,17 @@
 {
   "version": "26.5.0",
-  "updated_at_utc": "2026-12-13T12:54:00.000000Z",
-  "updated_at_taipei": "2026-12-13T20:54:00.000000+08:00",
-  "law_dataset_update_date": "2026/11/20 上午 12:00:00",
+  "updated_at_utc": "2026-12-15T01:23:05.037401Z",
+  "updated_at_taipei": "2026-12-15T09:23:05.037401+08:00",
+  "law_dataset_update_date": "2026/12/4 上午 12:00:00",
   "counts": {
-    "total_laws": 11809,
-    "active_laws": 8283,
-    "abandoned_laws": 3526,
+    "total_laws": 11810,
+    "active_laws": 8280,
+    "abandoned_laws": 3530,
     "core_laws": 15,
-    "extra_laws": 11794,
+    "extra_laws": 11795,
     "shizi": 813,
-    "xianpan": 59,
-    "total_interpretations": 872,
+    "xianpan": 60,
+    "total_interpretations": 873,
     "reasons_laws": 53,
     "reasons_articles": 4989
   },
@@ -23,8 +23,8 @@
     "xianpan": "kong0107/cons.judicial (mirror)"
   },
   "checksums": {
-    "core_laws.json": "bf19bb523fd54c9d9b76e14441cf99a4e199ad37c66def1d5cea2d6fffb09814",
-    "law_index.json": "24ae15818471df9d1eb2406d546ebc888418907c054d9bc2467c3892267d7fd9",
-    "interpretations.json": "3141c564a46ec9ab28d38576e45805a5bcb91ac4e65157d6c78697548044bffe"
+    "core_laws.json": "b09f83723587883f55102df43eee2c2c68455c59d57d5d331a511a787552db71",
+    "law_index.json": "7930a4826490e9c06e10c21eff4217ba9a948bd94c491c401872c43121a91ae9",
+    "interpretations.json": "cb488affb8c100a13f731cf535357f97b777e167043b5c4f7995943cb88f23b9"
   }
 }
